@@ -517,6 +517,17 @@ input[type='range'] {
   pointer-events: none;
 }
 
+/* Sits above the map panes but below Leaflet's own controls. */
+.fit-grid {
+  position: absolute;
+  left: 10px;
+  bottom: 78px;
+  z-index: 800;
+  font-size: 11px;
+  padding: 3px 8px;
+  background: rgba(17, 24, 39, 0.92);
+}
+
 /* -- leaflet overrides --------------------------------------------------- */
 
 .leaflet-container {
@@ -541,6 +552,16 @@ input[type='range'] {
 }
 .leaflet-tooltip::before {
   border-top-color: var(--border);
+}
+
+.leaflet-control-zoom a {
+  background: rgba(17, 24, 39, 0.92);
+  color: var(--text);
+  border-color: var(--border);
+}
+.leaflet-control-zoom a:hover {
+  background: var(--panel-2);
+  color: var(--accent);
 }
 
 .leaflet-control-attribution {

@@ -17,11 +17,27 @@ import {
   Rectangle,
   TileLayer,
   Tooltip,
+  ZoomControl,
+  useMap,
 } from 'react-leaflet';
 import type { AssetFrame, InitFrame, LatLon, StateFrame } from '../types';
 import { RegionSelect } from './RegionSelect';
 import { DroneMarker } from './DroneMarker';
 import { uncertaintyColor } from '../lib/colors';
+
+/** Re-frames the view on the whole grid. Panning away is easy; getting back is not. */
+function FitGridButton({ bounds }: { bounds: [LatLon, LatLon] }) {
+  const map = useMap();
+  return (
+    <button
+      className="fit-grid"
+      title="fit the view to the simulation grid"
+      onClick={() => map.fitBounds(bounds, { padding: [24, 24] })}
+    >
+      fit grid
+    </button>
+  );
+}
 
 interface Props {
   init: InitFrame;
@@ -106,6 +122,18 @@ export function SimMap({
       className="map"
       zoomControl={false}
       preferCanvas
+      // Fractional zoom. Leaflet's default is one whole level per scroll notch,
+      // which doubles or halves the scale in a single step -- far too coarse
+      // now that the view starts fitted to the grid. Quarter-steps on scroll,
+      // half-steps on the +/- buttons.
+      zoomSnap={0.25}
+      zoomDelta={0.5}
+      wheelPxPerZoomLevel={140}
+      // Keep the grid roughly in view: no point zooming out past the whole
+      // world or in past what the tiles can serve.
+      minZoom={11}
+      maxZoom={18}
+      maxBoundsViscosity={0.4}
     >
       {/* Plain OSM tiles, darkened by a CSS filter (see .map .leaflet-tile-pane).
           Verified keyless: CARTO and Stadia both reject keyless requests now and
@@ -116,6 +144,9 @@ export function SimMap({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         maxZoom={19}
       />
+
+      <ZoomControl position="bottomleft" />
+      <FitGridButton bounds={gridBounds} />
 
       {drawMode !== 'none' && <RegionSelect mode={drawMode} onComplete={onRegion} />}
 
