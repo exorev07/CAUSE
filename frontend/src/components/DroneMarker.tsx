@@ -1,13 +1,16 @@
 /**
- * A drone as a rotating SVG arrow rather than a plain dot.
+ * A drone as an SVG quadcopter rather than a plain dot.
  *
- * Three things have to be readable at a glance on a crowded map:
- *   - which way it is pointing  -> the arrow rotates to its heading
- *   - what it is doing          -> fill colour from DroneState
- *   - which drone it is         -> its number, drawn beside the arrow
+ * Two things have to be readable at a glance on a crowded map:
+ *   - what it is doing  -> fill colour from DroneState
+ *   - which drone it is -> its number, drawn beside the icon
  *
- * Built as a Leaflet divIcon rather than a CircleMarker because Leaflet cannot
- * rotate a vector marker, and heading is the whole point of using an arrow.
+ * The icon is a static quadcopter silhouette. It deliberately does not rotate
+ * to heading: the simulation tracks heading, but it is not something a fleet
+ * manager acts on, and a spinning icon is harder to read than a steady one.
+ *
+ * Built as a Leaflet divIcon because a CircleMarker can only be a plain circle,
+ * and an actual drone shape is far easier to pick out among the asset markers.
  */
 
 import { DivIcon } from 'leaflet';
@@ -26,41 +29,51 @@ interface Props {
 function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIcon {
   const fill = STATE_COLORS[drone.state];
   const label = drone.id.replace('d-', '');
-  const size = selected ? 34 : 26;
-
-  // Inspecting and charging are stationary states, so a heading arrow would be
-  // misleading -- show a static disc instead.
-  const stationary = drone.state === 'inspecting' || drone.state === 'charging';
+  const size = selected ? 32 : 24;
   const grounded = drone.state === 'grounded';
 
+  // A quadcopter silhouette: four rotors on arms around a body. Static -- the
+  // simulation has a heading but it is not something a fleet manager acts on,
+  // so the icon stays upright and legible instead of spinning.
+  const quad = `
+    <g stroke="${fill}" stroke-width="1.6" stroke-linecap="round" fill="none">
+      <line x1="8" y1="8" x2="16" y2="16"/>
+      <line x1="16" y1="8" x2="8" y2="16"/>
+    </g>
+    <g fill="${fill}" fill-opacity="0.9">
+      <circle cx="6.6" cy="6.6" r="3.1"/>
+      <circle cx="17.4" cy="6.6" r="3.1"/>
+      <circle cx="6.6" cy="17.4" r="3.1"/>
+      <circle cx="17.4" cy="17.4" r="3.1"/>
+    </g>
+    <rect x="9" y="9" width="6" height="6" rx="1.6"
+          fill="${fill}" stroke="#0b1120" stroke-width="1.1"/>`;
+
+  // Grounded is a failure state, so it reads as a cross rather than a drone.
   const body = grounded
-    ? // A cross: unambiguous at a glance, and distinct from every other state.
-      `<path d="M9 9 L17 17 M17 9 L9 17" stroke="${fill}" stroke-width="2.6"
-         stroke-linecap="round" fill="none"/>`
-    : stationary
-      ? `<circle cx="13" cy="13" r="5.5" fill="${fill}" stroke="#0b1120" stroke-width="1.5"/>`
-      : // Arrow drawn pointing up, then rotated into the heading.
-        `<g transform="rotate(${drone.heading} 13 13)">
-           <path d="M13 4 L19 20 L13 16.5 L7 20 Z" fill="${fill}"
-                 stroke="#0b1120" stroke-width="1.2" stroke-linejoin="round"/>
-         </g>`;
+    ? `<g stroke="${fill}" stroke-width="2.6" stroke-linecap="round" fill="none">
+         <line x1="7.5" y1="7.5" x2="16.5" y2="16.5"/>
+         <line x1="16.5" y1="7.5" x2="7.5" y2="16.5"/>
+       </g>`
+    : quad;
 
   const ring = selected
-    ? `<circle cx="13" cy="13" r="12" fill="none" stroke="#fde047" stroke-width="2"/>`
+    ? `<circle cx="12" cy="12" r="11" fill="none" stroke="#fde047" stroke-width="1.8"/>`
     : '';
 
-  // Inspecting drones pulse so the eye is drawn to work actually happening.
+  // Inspecting drones pulse, so the eye is drawn to work actually happening
+  // rather than to transit.
   const pulse =
     drone.state === 'inspecting'
-      ? `<circle cx="13" cy="13" r="8" fill="none" stroke="${fill}" stroke-width="1.5" opacity="0.5">
+      ? `<circle cx="12" cy="12" r="8" fill="none" stroke="${fill}" stroke-width="1.4" opacity="0.5">
            <animate attributeName="r" values="7;12;7" dur="1.8s" repeatCount="indefinite"/>
-           <animate attributeName="opacity" values="0.6;0;0.6" dur="1.8s" repeatCount="indefinite"/>
+           <animate attributeName="opacity" values="0.55;0;0.55" dur="1.8s" repeatCount="indefinite"/>
          </circle>`
       : '';
 
   const html = `
     <div class="drone-icon ${dimmed ? 'dimmed' : ''}" style="width:${size}px;height:${size}px">
-      <svg viewBox="0 0 26 26" width="${size}" height="${size}">
+      <svg viewBox="0 0 24 24" width="${size}" height="${size}">
         ${pulse}${ring}${body}
       </svg>
       <span class="drone-tag" style="color:${fill}">${label}</span>
@@ -80,7 +93,7 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
   const icon = useMemo(
     () => buildIcon(drone, selected, dimmed),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drone.id, drone.state, Math.round(drone.heading / 5), selected, dimmed],
+    [drone.id, drone.state, selected, dimmed],
   );
 
   return (
@@ -93,7 +106,7 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
       <Tooltip direction="top" offset={[0, -14]}>
         <strong>{drone.id}</strong> · {drone.state}
         <br />
-        battery {drone.battery.toFixed(1)}% · heading {drone.heading.toFixed(0)}&deg;
+        battery {drone.battery.toFixed(1)}%
         <br />
         {drone.tasks_completed} inspections completed
         {drone.task_id && (
