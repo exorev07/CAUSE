@@ -1,0 +1,430 @@
+"""Translating manager commands into simulation mutations, and state into frames.
+
+Commands are parsed here, validated against their payload model, and turned into
+callables that the simulation applies at step 1 of its next tick. Nothing mutates
+the world mid-tick: a run stays reproducible from (seed, command log), which is
+what makes experiments replayable.
+
+Frame building also lives here because it is the same concern in reverse -- the
+boundary between the simulation's grid coordinates and the wire's lat/lon.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from pydantic import ValidationError
+
+from .assets import info_value
+from .metrics import tick_row
+from .schema import (
+    PAYLOAD_MODELS,
+    SCHEMA_VERSION,
+    Ack,
+    AckError,
+    AssetFrame,
+    AssetInfo,
+    AwardFrame,
+    BaseStationInfo,
+    Bounds,
+    Command,
+    ConfigInfo,
+    DroneFrame,
+    EventFrame,
+    GridInfo,
+    InitFrame,
+    MetricsFrame,
+    NoFlyZoneFrame,
+    StateFrame,
+    TaskFrame,
+)
+from .tasks import inject_region_priority
+from .types import NoFlyZone, SimState, TaskStatus
+
+if TYPE_CHECKING:
+    from .sim import Simulation
+
+
+# -- frame building -------------------------------------------------------
+
+
+def build_init_frame(sim: Simulation) -> InitFrame:
+    """Static, once-per-connection payload: the big data the client needs once."""
+    grid = sim.grid
+    config = sim.config
+
+    return InitFrame(
+        schema_version=SCHEMA_VERSION,
+        sim_id=sim.metrics.run_id,
+        config=ConfigInfo(
+            tick_rate_hz=config.tick_rate_hz,
+            broadcast_every=config.broadcast_every,
+            n_drones=config.drones.count,
+            grid=GridInfo(
+                width=grid.width,
+                height=grid.height,
+                layers=grid.layers,
+                origin=(config.grid.origin_lat, config.grid.origin_lon),
+                cell_size_deg=config.grid.cell_size_deg,
+            ),
+            min_battery_to_bid=config.safety.min_battery_to_bid,
+            return_to_base_battery=config.safety.return_to_base_battery,
+            max_wind_speed=config.safety.max_wind_speed,
+        ),
+        obstacles=grid.obstacle_cells(),
+        base_stations=[
+            BaseStationInfo(
+                id=b.id,
+                pos=grid.cell_to_latlon(b.cell),
+                comms_range_m=b.comms_range * 20.0,  # ~20 m per cell
+                slots=b.slots,
+            )
+            for b in sim.state.base_stations
+        ],
+        assets=[
+            AssetInfo(
+                id=a.id,
+                type=a.type.value,
+                pos=grid.cell_to_latlon(a.cell),
+                criticality=round(a.criticality, 4),
+                requires_close_inspection=a.requires_close_inspection,
+            )
+            for a in sim.state.assets.values()
+        ],
+    )
+
+
+def build_state_frame(
+    sim: Simulation,
+    known_path_revs: dict[str, int] | None = None,
+) -> StateFrame:
+    """One tick of mutable state.
+
+    `known_path_revs` is the client's cache: a drone's path is sent only when its
+    `path_rev` has moved on. This is the one genuinely large per-tick field, so
+    skipping it when unchanged is what keeps full frames affordable.
+    """
+    state = sim.state
+    grid = sim.grid
+    known = known_path_revs or {}
+
+    drones: list[DroneFrame] = []
+    for drone in state.drones.values():
+        send_path = known.get(drone.id) != drone.path_rev
+        remaining = drone.path[drone.path_index :] if send_path else None
+        eta = None
+        if drone.path_index < len(drone.path) and drone.speed > 0:
+            eta = int(len(drone.path[drone.path_index :]) / drone.speed)
+
+        drones.append(
+            DroneFrame(
+                id=drone.id,
+                pos=grid.xy_to_latlon(drone.pos[0], drone.pos[1]),
+                layer=drone.pos[2],
+                state=drone.state.value,
+                battery=round(drone.battery, 2),
+                trust=round(drone.trust, 3),
+                speed=drone.speed,
+                heading=round(drone.heading, 1),
+                task_id=drone.current_task_id,
+                bundle=list(drone.bundle),
+                path_rev=drone.path_rev,
+                path=[grid.cell_to_latlon(c) for c in remaining] if remaining else None,
+                eta_ticks=eta,
+                flight_time_s=round(drone.flight_time_s, 1),
+                tasks_completed=drone.tasks_completed,
+            )
+        )
+
+    row = tick_row(state, len(state.last_awards))
+    total_tasks = len(state.tasks)
+    completion = row["tasks_done"] / total_tasks if total_tasks else 0.0
+
+    # Only live tasks are sent. Completed ones accumulate without bound over a
+    # long run and the dashboard does not display them individually.
+    live_tasks = [
+        t
+        for t in state.tasks.values()
+        if t.status in (TaskStatus.OPEN, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS)
+    ]
+
+    return StateFrame(
+        tick=state.tick,
+        sim_time_s=round(state.tick / sim.config.tick_rate_hz, 2),
+        paused=state.paused,
+        drones=drones,
+        assets=[
+            AssetFrame(
+                id=a.id,
+                uncertainty=round(a.uncertainty, 4),
+                info_value=round(info_value(a), 4),
+                last_inspected_tick=a.last_inspected_tick,
+            )
+            for a in state.assets.values()
+        ],
+        tasks=[
+            TaskFrame(
+                id=t.id,
+                asset_id=t.asset_id,
+                pos=grid.cell_to_latlon(t.cell),
+                status=t.status.value,
+                assigned_drone_id=t.assigned_drone_id,
+                info_value=round(t.info_value, 4),
+                priority=t.priority,
+                origin=t.origin,
+                created_tick=t.created_tick,
+            )
+            for t in live_tasks
+        ],
+        no_fly_zones=[
+            NoFlyZoneFrame(
+                id=z.id,
+                polygon=[grid.cell_to_latlon((x, y, 0)) for x, y in _hull(z.polygon_cells)],
+                blocked_layers=z.blocked_layers,
+                label=z.label,
+            )
+            for z in grid.no_fly_zones.values()
+        ],
+        awards=[
+            AwardFrame(
+                task_id=a.task_id,
+                drone_id=a.drone_id,
+                value=round(a.value, 5),
+                components={k: round(v, 5) for k, v in a.components.items()},
+                runner_up_drone_id=a.runner_up_drone_id,
+                runner_up_value=round(a.runner_up_value, 5)
+                if a.runner_up_value is not None
+                else None,
+            )
+            for a in state.last_awards
+        ],
+        metrics=MetricsFrame(
+            tasks_open=row["tasks_open"],
+            tasks_assigned=row["tasks_assigned"],
+            tasks_done=row["tasks_done"],
+            tasks_failed=row["tasks_failed"],
+            completion_rate=round(completion, 4),
+            mean_uncertainty=row["mean_uncertainty"],
+            mean_battery=row["mean_battery"],
+            min_battery=row["min_battery"],
+            drones_idle=row["drones_idle"],
+            drones_grounded=row["drones_grounded"],
+            load_gini=row["load_gini"],
+            wind_speed=row["wind_speed"],
+        ),
+        events=[
+            EventFrame(tick=e.tick, kind=e.kind.value, text=e.text, severity=e.severity)
+            for e in state.event_log
+        ],
+    )
+
+
+def _hull(cells: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Corner outline of a cell set, for drawing.
+
+    Zones are currently rectangular, so a bounding box is exact. A real polygon
+    hull would be needed only if freehand zone drawing is added.
+    """
+    if not cells:
+        return []
+    xs = [c[0] for c in cells]
+    ys = [c[1] for c in cells]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+# -- command handling -----------------------------------------------------
+
+
+def _cells_in_bounds(sim: Simulation, bounds: Bounds) -> list[tuple[int, int]]:
+    """Grid cells covered by a lat/lon rectangle dragged on the map."""
+    sw = sim.grid.latlon_to_cell(*bounds.sw)
+    ne = sim.grid.latlon_to_cell(*bounds.ne)
+    x0, x1 = sorted((sw[0], ne[0]))
+    y0, y1 = sorted((sw[1], ne[1]))
+    x0, x1 = max(0, x0), min(sim.grid.width - 1, x1)
+    y0, y1 = max(0, y0), min(sim.grid.height - 1, y1)
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+def handle(sim: Simulation, raw: dict[str, Any]) -> Ack:
+    """Validate a command and queue it. Returns the ack to send back.
+
+    Validation happens now (so the manager gets immediate feedback), but the
+    mutation is deferred to the next tick boundary.
+    """
+    try:
+        command = Command.model_validate(raw)
+    except ValidationError as exc:
+        return Ack(
+            cmd_id=str(raw.get("cmd_id", "unknown")),
+            ok=False,
+            error=AckError(code="invalid_command", message=exc.errors()[0]["msg"]),
+        )
+
+    model = PAYLOAD_MODELS.get(command.action)
+    if model is None:
+        return Ack(
+            cmd_id=command.cmd_id,
+            ok=False,
+            error=AckError(code="unknown_action", message=command.action),
+        )
+
+    try:
+        payload = model.model_validate(command.payload)
+    except ValidationError as exc:
+        detail = exc.errors()[0]
+        return Ack(
+            cmd_id=command.cmd_id,
+            ok=False,
+            error=AckError(
+                code="invalid_payload",
+                message=f"{'.'.join(str(p) for p in detail['loc'])}: {detail['msg']}",
+            ),
+        )
+
+    return _dispatch(sim, command.cmd_id, command.action, payload)
+
+
+def _dispatch(sim: Simulation, cmd_id: str, action: str, payload: Any) -> Ack:
+    match action:
+        case "select_region" | "inject_stress":
+            origin = "stress" if action == "inject_stress" else "manager"
+            bounds = getattr(payload, "bounds", None)
+            cells = (
+                _cells_in_bounds(sim, bounds)
+                if bounds is not None
+                else [
+                    (a.cell[0], a.cell[1]) for a in sim.state.assets.values()
+                ]
+            )
+            if not cells:
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(code="empty_region", message="no cells in region"),
+                )
+
+            priority = payload.priority
+            # Queued, not applied now: commands land at a tick boundary so the
+            # run stays replayable.
+            def apply(s: Simulation, cells=cells, priority=priority, origin=origin) -> None:
+                inject_region_priority(
+                    s.state, s.config.tasks, cells, priority, origin=origin
+                )
+
+            sim.queue_command(apply)
+            affected = sum(
+                1
+                for a in sim.state.assets.values()
+                if (a.cell[0], a.cell[1]) in set(cells)
+            )
+            return Ack(
+                cmd_id=cmd_id,
+                ok=True,
+                result={"cells": len(cells), "assets_in_region": affected},
+            )
+
+        case "add_no_fly_zone":
+            cells = _polygon_cells(sim, payload.polygon)
+            if not cells:
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(code="empty_polygon", message="polygon covers no cells"),
+                )
+            # Monotonic counter, not len(no_fly_zones): two zones queued within
+            # the same tick would otherwise be handed the same id.
+            sim.next_zone_seq += 1
+            zone_id = f"nfz-{sim.next_zone_seq}"
+
+            def apply(s: Simulation, zone_id=zone_id, cells=cells, payload=payload) -> None:
+                s.grid.add_no_fly_zone(
+                    NoFlyZone(
+                        id=zone_id,
+                        polygon_cells=cells,
+                        blocked_layers=payload.blocked_layers,
+                        label=payload.label,
+                        created_tick=s.state.tick,
+                    )
+                )
+
+            sim.queue_command(apply)
+            # Reserved immediately so a remove_no_fly_zone issued before the next
+            # tick boundary still resolves. Commands apply in queue order, so the
+            # remove lands after the add.
+            sim.reserved_zone_ids.add(zone_id)
+            return Ack(cmd_id=cmd_id, ok=True, result={"id": zone_id, "cells": len(cells)})
+
+        case "remove_no_fly_zone":
+            # A zone queued this tick is not in the grid yet but is still a valid
+            # target, so accept either a live zone or a reserved id.
+            known = payload.id in sim.grid.no_fly_zones or payload.id in sim.reserved_zone_ids
+            if not known:
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(code="not_found", message=payload.id),
+                )
+
+            def apply(s: Simulation, zid=payload.id) -> None:
+                s.grid.remove_no_fly_zone(zid)
+                s.reserved_zone_ids.discard(zid)
+
+            sim.queue_command(apply)
+            sim.reserved_zone_ids.discard(payload.id)
+            return Ack(cmd_id=cmd_id, ok=True, result={"id": payload.id})
+
+        case "set_pause":
+            sim.queue_command(lambda s, p=payload.paused: setattr(s.state, "paused", p))
+            # Pause must take effect even though queued commands only drain on a
+            # tick -- and a paused sim does not tick.
+            sim.state.paused = payload.paused
+            return Ack(cmd_id=cmd_id, ok=True, result={"paused": payload.paused})
+
+        case "step":
+            was_paused = sim.state.paused
+            sim.state.paused = False
+            for _ in range(payload.ticks):
+                sim.tick()
+            sim.state.paused = was_paused
+            return Ack(cmd_id=cmd_id, ok=True, result={"tick": sim.state.tick})
+
+        case "set_speed":
+            sim.speed_multiplier = payload.multiplier
+            return Ack(cmd_id=cmd_id, ok=True, result={"multiplier": payload.multiplier})
+
+        case "reset":
+            return Ack(
+                cmd_id=cmd_id,
+                ok=True,
+                result={"seed": payload.seed, "pending": "handled by the server"},
+            )
+
+    return Ack(
+        cmd_id=cmd_id, ok=False, error=AckError(code="unhandled", message=action)
+    )
+
+
+def _polygon_cells(sim: Simulation, polygon: list[tuple[float, float]]) -> list[tuple[int, int]]:
+    """Cells inside a drawn polygon's bounding box.
+
+    A bounding box is exact for the rectangles the UI currently draws. True
+    point-in-polygon testing is only needed if freehand drawing is added.
+    """
+    cells = [sim.grid.latlon_to_cell(lat, lon) for lat, lon in polygon]
+    xs = [c[0] for c in cells]
+    ys = [c[1] for c in cells]
+    x0, x1 = max(0, min(xs)), min(sim.grid.width - 1, max(xs))
+    y0, y1 = max(0, min(ys)), min(sim.grid.height - 1, max(ys))
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+def state_summary(state: SimState) -> dict[str, Any]:
+    """Small console-friendly snapshot. Handy when debugging the server."""
+    return {
+        "tick": state.tick,
+        "drones": len(state.drones),
+        "tasks": len(state.tasks),
+        "paused": state.paused,
+    }

@@ -159,6 +159,14 @@ class Simulation:
         self._pending: list = []
         self._awards_last_tick: list[Award] = []
 
+        # Live-dashboard bookkeeping, not simulation state.
+        self.speed_multiplier: float = 1.0
+        # Monotonic so ids stay unique even for zones queued in the same tick.
+        self.next_zone_seq: int = 0
+        # Ids handed out but not yet applied to the grid, so a remove issued
+        # before the next tick boundary can still find its target.
+        self.reserved_zone_ids: set[str] = set()
+
     # -- setup ------------------------------------------------------------
 
     def _scatter_obstacles(self) -> None:
