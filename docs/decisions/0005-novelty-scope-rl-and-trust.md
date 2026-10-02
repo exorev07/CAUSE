@@ -1,0 +1,40 @@
+# 0005 — Evaluate two novelty claims: RL bid policy and trust-aware bidding
+
+**Status:** accepted · **Date:** 2026-10-02
+
+## Context
+
+`Initial-Plan.md` lists five candidate contributions (RL bid policy, path-planning
+depth, active-sensing reframing, region-select/bundle auction, trust-aware
+bidding) and names the choice among them as "the biggest open item".
+
+One developer, roughly eight weeks to semester end, plus a conference paper
+afterwards. Five rigorously evaluated contributions is not achievable; attempting
+it yields five shallow ones and no defensible claim.
+
+## Decision
+
+**Rigorously evaluated** (experiments, ablations, dedicated paper sections):
+
+1. **RL bid policy** — the stated core contribution.
+2. **Trust-aware bidding** for *drone* maintenance — the gap the project's own
+   literature search found unoccupied (existing work targets maintenance of the
+   *inspected asset*, not the inspecting drone). Fault injection yields a clean
+   ablation table.
+
+**Implemented and described, not separately evaluated:** active-sensing
+info-value framing (it drives task generation, so it is load-bearing regardless).
+
+**Implemented as classical components, not claimed as novel:** bundle auction,
+2.5D altitude, A* path planning.
+
+**Deferred, likely Future Work:** the two-tier coarse/fine grid-knowledge split —
+roughly two weeks for a distinction invisible on the dashboard.
+
+## Consequences
+
+- The paper gets one learned contribution and one novel-formulation contribution,
+  which is a coherent pairing for a conference submission.
+- Active-sensing still appears in the paper as the task-generation mechanism; it
+  simply does not get its own experiment matrix.
+- Reopening this requires a superseding ADR, not an informal change of mind.

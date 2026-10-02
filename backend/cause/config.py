@@ -1,0 +1,144 @@
+"""Every tunable in one place.
+
+Nothing else in the codebase should hardcode a magic number that belongs here.
+A run is reproducible from (SimConfig, command log) alone, so every value that
+affects simulation outcome must live on SimConfig -- including the seed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class GridConfig:
+    """Grid dimensions and the cell <-> lat/lon transform.
+
+    The grid is the authority on coordinates: the backend converts to lat/lon
+    before sending anything to the frontend, so the client never guesses.
+    """
+
+    width: int = 200
+    height: int = 200
+    layers: int = 1  # >1 from Step 6 (2.5D altitude); see docs/roadmap.md
+
+    # IIIT Naya Raipur campus, give or take -- the demo region.
+    origin_lat: float = 21.1938
+    origin_lon: float = 81.2849
+    # ~20 m per cell at this latitude. 200 cells ~= 4 km across.
+    cell_size_deg: float = 0.00018
+
+
+@dataclass(frozen=True)
+class DroneConfig:
+    """Per-drone physical parameters. Uniform fleet for now."""
+
+    count: int = 10
+    speed: float = 0.8  # cells per tick
+    battery_capacity: float = 100.0
+
+    # Drain per tick, by activity. Climbing is listed now so the 2.5D phase has
+    # a number to use rather than inventing one later.
+    drain_idle: float = 0.002
+    drain_move: float = 0.035
+    drain_inspect: float = 0.015
+    drain_climb: float = 0.060
+
+    charge_rate: float = 0.9  # per tick while docked
+    comms_range_cells: float = 60.0  # unused until Step 6 (comms seam)
+
+
+@dataclass(frozen=True)
+class SafetyConfig:
+    """The hard floor. Non-negotiable, non-learned, checked before any policy.
+
+    These are not weights the RL policy can trade off -- they are predicates
+    that remove a (drone, task) pair from consideration entirely. See
+    docs/decisions/0003 and bidding/safety.py.
+    """
+
+    min_battery_to_bid: float = 20.0
+    return_to_base_battery: float = 25.0
+    max_wind_speed: float = 12.0  # m/s; above this, no bids and forced return
+
+
+@dataclass(frozen=True)
+class AssetConfig:
+    """Asset population and the active-sensing belief dynamics."""
+
+    count: int = 60
+
+    # Uncertainty growth per tick, sampled per asset from this range. This is
+    # the active-sensing core: belief decays with time since last inspection.
+    uncertainty_rate_min: float = 0.00040
+    uncertainty_rate_max: float = 0.00220
+
+    # Fraction of assets needing an altitude-locked close approach.
+    close_inspection_fraction: float = 0.30
+
+    initial_uncertainty_max: float = 0.35
+
+
+@dataclass(frozen=True)
+class TaskConfig:
+    """When a belief gap becomes an auctionable task."""
+
+    # info_value = criticality * uncertainty; above this, generate a task.
+    generation_threshold: float = 0.35
+    inspection_duration: int = 40  # ticks on-station
+    # An open task nobody bid on for this long is dropped and re-scored later.
+    stale_after_ticks: int = 600
+
+    # Manager priority 1..5 -> uncertainty injected. Additive, not a multiplier:
+    # a multiplier fails on a just-inspected asset (priority x ~0 ~= 0), which
+    # is the failure mode Initial-Plan.md calls out.
+    priority_injection: tuple[float, ...] = (0.15, 0.30, 0.50, 0.70, 0.95)
+
+
+@dataclass(frozen=True)
+class BidWeights:
+    """Hand-crafted weights for FixedFormulaBidPolicy.
+
+    Also the baseline the RL policy is measured against, and (as a Box(4,)
+    action space) a candidate action representation for Step 7.
+    """
+
+    info_value: float = 1.0
+    path_cost: float = 0.45
+    battery: float = 0.25
+    trust: float = 0.30
+    priority: float = 0.35
+
+
+@dataclass(frozen=True)
+class WeatherConfig:
+    """Seeded scripted weather. Deliberately not a live API.
+
+    A live per-tick feed would couple experiment results to network state and
+    make paper numbers irreproducible. See docs/decisions/0006.
+    """
+
+    base_wind: float = 4.0
+    gust_amplitude: float = 5.0
+    gust_period_ticks: int = 900
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    """Root config. One of these fully determines a run, given a command log."""
+
+    seed: int = 42
+    tick_rate_hz: float = 10.0
+    broadcast_every: int = 2  # ticks; 10 Hz sim -> 5 Hz to the dashboard
+    dt: float = 1.0  # sim time units per tick
+
+    grid: GridConfig = field(default_factory=GridConfig)
+    drones: DroneConfig = field(default_factory=DroneConfig)
+    assets: AssetConfig = field(default_factory=AssetConfig)
+    tasks: TaskConfig = field(default_factory=TaskConfig)
+    safety: SafetyConfig = field(default_factory=SafetyConfig)
+    weights: BidWeights = field(default_factory=BidWeights)
+    weather: WeatherConfig = field(default_factory=WeatherConfig)
+
+    base_station_count: int = 2
+    event_log_size: int = 200

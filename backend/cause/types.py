@@ -1,0 +1,249 @@
+"""Core domain types.
+
+INVARIANT: this module imports nothing from its siblings. It is the bottom of
+the dependency graph -- grid, planner, bidding, sim all import from here and
+never the reverse. Keep it pure data: no simulation logic lives here.
+
+Enums are StrEnum so they serialise straight to JSON without a custom encoder.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Literal
+
+# (x, y, layer). layer is always 0 until Step 6 turns on 2.5D altitude; it is
+# in the type from day one so the altitude phase is additive, not a refactor.
+Cell = tuple[int, int, int]
+
+
+class DroneState(StrEnum):
+    IDLE = "idle"
+    MOVING = "moving"
+    INSPECTING = "inspecting"
+    RETURNING = "returning"
+    CHARGING = "charging"
+    GROUNDED = "grounded"  # battery hit zero -- counts as a failure metric
+
+
+class TaskStatus(StrEnum):
+    OPEN = "open"
+    ASSIGNED = "assigned"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class AssetType(StrEnum):
+    BUILDING = "building"
+    POWERLINE = "powerline"
+    SUBSTATION = "substation"
+    BRIDGE = "bridge"
+
+
+class EventKind(StrEnum):
+    TASK_CREATED = "task_created"
+    TASK_ASSIGNED = "task_assigned"
+    TASK_COMPLETED = "task_completed"
+    TASK_ABANDONED = "task_abandoned"
+    MANAGER_PRIORITY = "manager_priority"
+    NO_FLY_ZONE_ADDED = "no_fly_zone_added"
+    NO_FLY_ZONE_REMOVED = "no_fly_zone_removed"
+    DRONE_GROUNDED = "drone_grounded"
+    DRONE_RETURNING = "drone_returning"
+    WEATHER_HOLD = "weather_hold"
+    STRESS_INJECTED = "stress_injected"
+    MAINTENANCE_ALERT = "maintenance_alert"  # Step 8 (trust)
+
+
+TaskOrigin = Literal["auto", "manager", "stress"]
+
+
+@dataclass
+class Drone:
+    """One UAV. Mutable -- the sim advances these in place each tick."""
+
+    id: str
+    pos: tuple[float, float, int]  # continuous x,y + discrete layer
+    home_base: Cell
+    state: DroneState = DroneState.IDLE
+    battery: float = 100.0
+
+    # TRUST SEAM (Step 8): fixed at 1.0 for now, but already a live term in the
+    # bid formula, so enabling trust changes no call sites.
+    trust: float = 1.0
+
+    speed: float = 0.8
+    heading: float = 0.0  # degrees, derived from movement; for the map icon
+
+    current_task_id: str | None = None
+    # BUNDLE SEAM (Step 6): len <= 1 until CBBA bundle construction lands.
+    bundle: list[str] = field(default_factory=list)
+
+    path: list[Cell] = field(default_factory=list)
+    path_index: int = 0
+    path_rev: int = 0  # bumped on replan; lets the client cache paths
+    grid_rev_seen: int = 0  # last grid revision this drone planned against
+
+    # COMMS SEAM (Step 6): unused until the range graph exists.
+    comms_range: float = 60.0
+
+    # Cumulative counters -- these feed the metrics CSV and the detail popup.
+    flight_time_s: float = 0.0
+    tasks_completed: int = 0
+    distance_travelled: float = 0.0
+    energy_used: float = 0.0
+
+    inspect_ticks_left: int = 0
+
+    @property
+    def cell(self) -> Cell:
+        """Discrete cell the drone currently occupies."""
+        return (int(round(self.pos[0])), int(round(self.pos[1])), self.pos[2])
+
+    def is_available_to_bid(self) -> bool:
+        """Whether this drone can take on new work at all.
+
+        Deliberately not a safety check -- SafetyFloor owns those. This is just
+        "is it free", so the auction can skip busy drones cheaply.
+        """
+        return self.state in (DroneState.IDLE, DroneState.CHARGING)
+
+
+@dataclass
+class Asset:
+    """A piece of infrastructure. Persistent; spawns many tasks over its life.
+
+    `uncertainty` is the active-sensing belief state and the heart of the
+    information-value framing: it grows with time since last inspection and is
+    reset by a completed inspection. Every information source -- sensor, peer
+    report, manager priority -- feeds it through inject_information() in
+    assets.py. One mechanism, no overrides.
+    """
+
+    id: str
+    type: AssetType
+    cell: Cell
+    criticality: float  # 0..1, static importance of this asset
+    uncertainty: float  # 0..1, belief gap -- grows until inspected
+    uncertainty_rate: float  # per-tick growth
+    last_inspected_tick: int | None = None
+    requires_close_inspection: bool = False
+
+    # TRUST SEAM (Step 8): >1 means several drones must inspect independently
+    # so their reports can be cross-validated.
+    redundancy_required: int = 1
+
+
+@dataclass
+class Task:
+    """The auctionable unit. Distinct from Asset: one asset spawns many tasks."""
+
+    id: str
+    asset_id: str
+    cell: Cell
+    info_value: float  # snapshot at creation time
+    priority: int = 0  # 0 = auto-generated, 1..5 = manager-injected
+    status: TaskStatus = TaskStatus.OPEN
+    assigned_drone_id: str | None = None
+    created_tick: int = 0
+    assigned_tick: int | None = None
+    completed_tick: int | None = None
+    inspection_duration: int = 40
+    origin: TaskOrigin = "auto"  # tags every row in the metrics CSV
+
+
+@dataclass(frozen=True)
+class Bid:
+    """One drone's offer on one task.
+
+    `components` is kept on every bid even though nothing reads it yet: it costs
+    nothing now and later becomes both the dashboard's bid-explainability panel
+    and the paper's interpretability section.
+    """
+
+    drone_id: str
+    task_id: str
+    value: float
+    components: dict[str, float]
+    path_cost: float
+    feasible: bool = True
+    reject_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class Award:
+    """A task-to-drone assignment produced by an auction round."""
+
+    task_id: str
+    drone_id: str
+    value: float
+    components: dict[str, float]
+    runner_up_drone_id: str | None = None
+    runner_up_value: float | None = None
+
+
+@dataclass(frozen=True)
+class NoFlyZone:
+    """Manager-editable blocked region. Height-aware via blocked_layers."""
+
+    id: str
+    polygon_cells: list[tuple[int, int]]
+    blocked_layers: list[int]
+    label: str = ""
+    created_tick: int = 0
+
+
+@dataclass(frozen=True)
+class BaseStation:
+    """Charging dock. Also a guaranteed-comms point (matters from Step 6)."""
+
+    id: str
+    cell: Cell
+    comms_range: float = 120.0
+    slots: int = 4
+
+
+@dataclass(frozen=True)
+class Event:
+    """Something worth telling the manager about. Streamed to the dashboard."""
+
+    tick: int
+    kind: EventKind
+    text: str
+    severity: Literal["info", "warning", "critical"] = "info"
+
+
+@dataclass
+class WeatherState:
+    """Current conditions. Seeded and scripted -- never a live API call."""
+
+    wind_speed: float = 4.0
+    is_severe: bool = False
+
+
+@dataclass
+class SimState:
+    """The whole world at one instant.
+
+    Single canonical state: decentralization is modelled by filtering what each
+    drone is *allowed* to observe (see bidding/policy.py :: Observation), not by
+    keeping ten divergent copies of the world. That choice is what makes the
+    comms layer an additive change in Step 6 instead of a rewrite.
+    """
+
+    tick: int
+    drones: dict[str, Drone]
+    assets: dict[str, Asset]
+    tasks: dict[str, Task]
+    base_stations: list[BaseStation]
+    weather: WeatherState
+    paused: bool = False
+    last_awards: list[Award] = field(default_factory=list)
+    event_log: deque[Event] = field(default_factory=lambda: deque(maxlen=200))
+
+    # Monotonic counters for id generation -- kept on state so a run stays
+    # reproducible from the seed rather than depending on object addresses.
+    next_task_seq: int = 0

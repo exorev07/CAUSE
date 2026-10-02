@@ -1,0 +1,120 @@
+# CAUSE — Architecture
+
+The authoritative technical reference for this repo. `CLAUDE.md` is a local,
+untracked convenience file; **this** document is what survives a fresh clone, so
+anything that must not be lost belongs here.
+
+Design rationale for individual choices lives in `docs/decisions/`. The phase
+plan and the deferred-item tracker live in `docs/roadmap.md`.
+
+---
+
+## What the system is
+
+A simulated fleet of ~10 UAVs performing decentralized, auction-based inspection
+of aging infrastructure, with a manager-facing web dashboard. The research
+contribution is in **what a drone bids**, not in how it flies: path planning and
+conflict resolution are deliberately classical.
+
+## Data flow
+
+```
+                    ┌──────────────────────────────────────┐
+  manager commands  │  FastAPI  server.py   (asyncio)      │
+  ───────────────►  │   /ws  ── full-frame JSON @ 5 Hz ──► │ ──► React + Leaflet
+                    │        ▲                             │
+                    └────────┼─────────────────────────────┘
+                             │ build_frame(state)
+                    ┌────────┴─────────────────────────────┐
+                    │  sim.py :: Simulation.tick()         │
+                    │  belief → tasks → auction → plan →   │
+                    │  move → execute → battery → metrics  │
+                    └───┬────────┬─────────┬────────┬──────┘
+                        │        │         │        │
+                   assets.py  tasks.py  bidding/  planner.py
+                   (belief)             (THE SEAM)  (A* + grid)
+```
+
+## Module map (`backend/cause/`)
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | Every tunable + the seed. One run = one `SimConfig` + a command log. |
+| `types.py` | Domain dataclasses and `StrEnum`s. Pure data. |
+| `grid.py` | Occupancy, no-fly zones, cell↔lat/lon transform, `ReservationTable`. |
+| `planner.py` | A* over the grid; returns real route cost for route-aware bidding. |
+| `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
+| `tasks.py` | Task generation from info-value; manager-region decomposition. |
+| `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
+| `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
+| `bidding/fixed.py` | `FixedFormulaBidPolicy` — hand-crafted weights; permanent baseline. |
+| `bidding/safety.py` | `SafetyFloor` — hard, non-overridable no-bid predicates. |
+| `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. |
+| `drone.py` | State machine, battery model, movement along a path. |
+| `sim.py` | Owns `SimState`; `tick()` is the ordered loop below. |
+| `metrics.py` | CSV logging. On from the first run, not bolted on later. |
+| `schema.py` | Pydantic models for every frame and command — the wire contract. |
+| `server.py` | FastAPI app, `/ws`, broadcast loop. |
+
+## The tick loop (`sim.py :: Simulation.tick()`)
+
+Order matters and is deliberate:
+
+1. **Belief / environment** — apply queued commands, grow asset uncertainty, step weather
+2. **Task generation** — info-value threshold crossings become tasks; expire stale ones
+3. **Auction** — safety floor → A* → `policy.score()` → `GreedyAuction.resolve()`
+4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
+5. **Movement** — advance along path, update heading
+6. **Execution** — arrival → inspecting → completion resets asset uncertainty
+7. **Battery & safety** — drain, forced return, grounding, recharge
+8. **Metrics** — one CSV row per tick
+9. **Broadcast** — every `broadcast_every` ticks
+
+Two orderings are load-bearing:
+
+- **The safety floor is evaluated before any policy call.** The policy is never
+  consulted for a bid the floor forbids, so it *cannot* learn to override it.
+  This makes the paper's claim ("RL shapes bidding within hard safety bounds")
+  structurally true rather than merely asserted.
+- **Manager commands apply only at step 1.** A run is therefore reproducible
+  from `(seed, command log)`, which is what makes experiments replayable.
+
+## Hard invariants
+
+Breaking any of these is a bug, not a style preference:
+
+1. **`types.py` imports nothing from its siblings.** It is the bottom of the
+   dependency graph.
+2. **`schema.py` and `frontend/src/types.ts` change together.** Bump
+   `schema_version` on any breaking change.
+3. **Nothing bypasses `BidPolicy` to score a bid.** The auction depends only on
+   the Protocol.
+4. **The safety floor is checked before the policy, never after.** See above.
+5. **All randomness goes through `state.rng`** (or an explicitly passed
+   `np.random.Generator`). No bare `random.*`, no implicit global seeding —
+   reproducibility is a paper requirement.
+6. **Bid `components` are always populated.** They are the explainability panel
+   and the paper's interpretability section; keeping them is free.
+7. **The backend owns the coordinate transform.** The frontend never converts
+   cells to lat/lon itself.
+
+## Deliberate stubs (do NOT "helpfully" implement these)
+
+Each is a named seam whose later implementation is additive. Implementing one
+early, out of phase, is how scope quietly explodes — check `docs/roadmap.md`
+first.
+
+| Stub | Where | Lands in |
+|---|---|---|
+| Trust always `1.0` | `Drone.trust`, already a live term in the bid formula | Step 8 |
+| Comms unfiltered | `build_observation()` returns everything | Step 6 |
+| `ReservationTable.is_free()` always `True` | `grid.py` | Step 6 |
+| Altitude flat (`layers == 1`) | vertical-edge branch in `Grid.neighbors()` | Step 6 |
+| Bundles of size ≤ 1 | `Drone.bundle` | Step 6 |
+| Weather is a scripted series | `weather.py` | stays scripted — see ADR 0006 |
+
+## Conventions
+
+- `ruff` clean, 100-column lines, full type hints, `from __future__ import annotations`
+- `snake_case` on the wire; `StrEnum` values are the JSON values
+- Tests live in `backend/tests/`, run with `python -m pytest backend/tests -q`
