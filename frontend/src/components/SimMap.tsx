@@ -122,18 +122,13 @@ export function SimMap({
       className="map"
       zoomControl={false}
       preferCanvas
-      // Fractional zoom. Leaflet's default is one whole level per scroll notch,
-      // which doubles or halves the scale in a single step -- far too coarse
-      // now that the view starts fitted to the grid. Quarter-steps on scroll,
-      // half-steps on the +/- buttons.
-      zoomSnap={0.25}
-      zoomDelta={0.5}
-      wheelPxPerZoomLevel={140}
-      // Keep the grid roughly in view: no point zooming out past the whole
-      // world or in past what the tiles can serve.
-      minZoom={11}
+      // Leaflet's stock wheel zoom, which is what every other map site feels
+      // like. zoomSnap=0 lets it settle on fractional levels instead of
+      // snapping to whole ones; do not set zoomDelta or wheelPxPerZoomLevel
+      // here, as those amplify a single wheel notch rather than soften it.
+      zoomSnap={0}
+      minZoom={10}
       maxZoom={18}
-      maxBoundsViscosity={0.4}
     >
       {/* Plain OSM tiles, darkened by a CSS filter (see .map .leaflet-tile-pane).
           Verified keyless: CARTO and Stadia both reject keyless requests now and
