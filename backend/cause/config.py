@@ -134,8 +134,15 @@ class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
     seed: int = 42
-    tick_rate_hz: float = 10.0
-    broadcast_every: int = 2  # ticks; 10 Hz sim -> 5 Hz to the dashboard
+    # Wall-clock pace of the LIVE server only. A tick is an arbitrary time unit,
+    # so this changes how fast a human watches the simulation unfold, not the
+    # dynamics: every metric is measured in ticks and is unaffected. The
+    # experiment harness runs headless with no sleep at all, so results do not
+    # depend on this value. 10 Hz was too fast to follow on the dashboard.
+    tick_rate_hz: float = 3.0
+    # Broadcast every tick at this pace: 3 Hz of updates is already modest, and
+    # halving it again makes drone motion look steppy rather than smooth.
+    broadcast_every: int = 1
     dt: float = 1.0  # sim time units per tick
 
     grid: GridConfig = field(default_factory=GridConfig)

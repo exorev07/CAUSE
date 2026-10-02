@@ -12,6 +12,8 @@ interface Props {
   setDrawMode: (m: DrawMode) => void;
   priority: number;
   setPriority: (p: number) => void;
+  speed: number;
+  setSpeed: (s: number) => void;
   showTrails: boolean;
   setShowTrails: (v: boolean) => void;
   showPaths: boolean;
@@ -23,7 +25,7 @@ interface Props {
 
 export function ControlBar({
   state, status, send, drawMode, setDrawMode, priority, setPriority,
-  showTrails, setShowTrails, showPaths, setShowPaths,
+  speed, setSpeed, showTrails, setShowTrails, showPaths, setShowPaths,
   showObstacles, setShowObstacles, onReset,
 }: Props) {
   const paused = state?.paused ?? false;
@@ -48,8 +50,17 @@ export function ControlBar({
 
       <div className="group">
         <label className="muted small">speed</label>
-        {[1, 2, 4, 8].map((m) => (
-          <button key={m} onClick={() => send('set_speed', { multiplier: m })}>
+        {/* 0.5x is for talking through what the fleet is doing; the high
+            multipliers are for fast-forwarding to an interesting state. */}
+        {[0.5, 1, 2, 4, 8].map((m) => (
+          <button
+            key={m}
+            className={speed === m ? 'active' : ''}
+            onClick={() => {
+              setSpeed(m);
+              send('set_speed', { multiplier: m });
+            }}
+          >
             {m}x
           </button>
         ))}
@@ -89,8 +100,10 @@ export function ControlBar({
       <span className="spacer" />
 
       <div className="group toggles">
-        <label><input type="checkbox" checked={showTrails}
-          onChange={(e) => setShowTrails(e.target.checked)} /> trails</label>
+        {/* Named "trail" singular: only the selected drone's history is drawn. */}
+        <label title="shows the selected drone's travelled path">
+          <input type="checkbox" checked={showTrails}
+            onChange={(e) => setShowTrails(e.target.checked)} /> trail</label>
         <label><input type="checkbox" checked={showPaths}
           onChange={(e) => setShowPaths(e.target.checked)} /> plans</label>
         <label><input type="checkbox" checked={showObstacles}

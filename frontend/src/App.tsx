@@ -18,6 +18,7 @@ export default function App() {
   const [selectedDrone, setSelectedDrone] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>('none');
   const [priority, setPriority] = useState(3);
+  const [speed, setSpeed] = useState(1);
   const [showTrails, setShowTrails] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
   const [showObstacles, setShowObstacles] = useState(true);
@@ -69,6 +70,7 @@ export default function App() {
         state={state} status={status} send={send}
         drawMode={drawMode} setDrawMode={setDrawMode}
         priority={priority} setPriority={setPriority}
+        speed={speed} setSpeed={setSpeed}
         showTrails={showTrails} setShowTrails={setShowTrails}
         showPaths={showPaths} setShowPaths={setShowPaths}
         showObstacles={showObstacles} setShowObstacles={setShowObstacles}

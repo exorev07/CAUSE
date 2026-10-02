@@ -484,6 +484,39 @@ input[type='range'] {
   margin: 0 0 8px;
 }
 
+/* -- drone markers ------------------------------------------------------- */
+
+.drone-divicon {
+  background: none;
+  border: none;
+}
+
+.drone-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  transition: opacity 0.2s;
+}
+
+/* With a drone selected, the rest of the fleet recedes but stays visible. */
+.drone-icon.dimmed {
+  opacity: 0.4;
+}
+
+/* The drone number, offset so it never sits on top of the arrow. */
+.drone-tag {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 1px;
+  font: 600 9px/1 ui-monospace, Consolas, monospace;
+  text-shadow:
+    0 0 3px #0b1120,
+    0 0 3px #0b1120;
+  pointer-events: none;
+}
+
 /* -- leaflet overrides --------------------------------------------------- */
 
 .leaflet-container {

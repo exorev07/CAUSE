@@ -20,7 +20,8 @@ import {
 } from 'react-leaflet';
 import type { AssetFrame, InitFrame, LatLon, StateFrame } from '../types';
 import { RegionSelect } from './RegionSelect';
-import { uncertaintyColor, STATE_COLORS } from '../lib/colors';
+import { DroneMarker } from './DroneMarker';
+import { uncertaintyColor } from '../lib/colors';
 
 interface Props {
   init: InitFrame;
@@ -213,77 +214,71 @@ export function SimMap({
         );
       })}
 
-      {/* Solid: where a drone has actually been. */}
+      {/* Solid: where the SELECTED drone has actually been.
+          Drawing all ten at once buries the map in grey lines that cannot be
+          attributed to any particular drone, so history is shown for the one
+          drone being inspected. */}
       {showTrails &&
-        [...trails.entries()].map(([id, points]) =>
-          points.length > 1 ? (
-            <Polyline
-              key={`trail-${id}`}
-              positions={points}
-              pathOptions={{
-                color: selectedDrone === id ? '#fbbf24' : '#64748b',
-                weight: selectedDrone === id ? 2.5 : 1.2,
-                opacity: selectedDrone === id ? 0.9 : 0.45,
-                interactive: false,
-              }}
-            />
-          ) : null,
+        selectedDrone &&
+        (trails.get(selectedDrone)?.length ?? 0) > 1 && (
+          <Polyline
+            positions={trails.get(selectedDrone)!}
+            pathOptions={{
+              color: '#fbbf24',
+              weight: 2.5,
+              opacity: 0.85,
+              interactive: false,
+            }}
+          />
         )}
 
       {/* Dashed: where it currently plans to go. A kink between the two lines is
           dynamic replanning made visible. */}
       {showPaths &&
-        state?.drones.map((drone) =>
-          drone.path && drone.path.length > 1 ? (
+        state?.drones.map((drone) => {
+          if (!drone.path || drone.path.length < 2) return null;
+          const isSelected = selectedDrone === drone.id;
+          // With a selection active, other routes recede rather than disappear.
+          if (selectedDrone && !isSelected) {
+            return (
+              <Polyline
+                key={`path-${drone.id}`}
+                positions={[drone.pos, ...drone.path]}
+                pathOptions={{
+                  color: '#22d3ee',
+                  weight: 1,
+                  opacity: 0.18,
+                  dashArray: '4 8',
+                  interactive: false,
+                }}
+              />
+            );
+          }
+          return (
             <Polyline
               key={`path-${drone.id}`}
               positions={[drone.pos, ...drone.path]}
               pathOptions={{
-                color: selectedDrone === drone.id ? '#fde047' : '#22d3ee',
-                weight: selectedDrone === drone.id ? 2.5 : 1.3,
-                opacity: selectedDrone === drone.id ? 0.95 : 0.5,
+                color: isSelected ? '#fde047' : '#22d3ee',
+                weight: isSelected ? 2.5 : 1.3,
+                opacity: isSelected ? 0.95 : 0.45,
                 dashArray: '6 6',
                 interactive: false,
               }}
             />
-          ) : null,
-        )}
+          );
+        })}
 
-      {state?.drones.map((drone) => {
-        const selected = selectedDrone === drone.id;
-        return (
-          <CircleMarker
-            key={drone.id}
-            center={drone.pos}
-            radius={selected ? 9 : 6}
-            pathOptions={{
-              color: selected ? '#fde047' : '#e2e8f0',
-              weight: selected ? 3 : 1.5,
-              fillColor: STATE_COLORS[drone.state],
-              fillOpacity: 1,
-            }}
-            eventHandlers={{
-              click: () => onSelectDrone(selected ? null : drone.id),
-            }}
-          >
-            <Tooltip direction="top" offset={[0, -8]}>
-              <strong>{drone.id}</strong> · {drone.state}
-              <br />
-              battery {drone.battery.toFixed(1)}% · heading{' '}
-              {drone.heading.toFixed(0)}&deg;
-              <br />
-              speed {drone.speed.toFixed(1)} cells/tick
-              {drone.task_id && (
-                <>
-                  <br />
-                  task {drone.task_id}
-                  {drone.eta_ticks !== null && ` · eta ${drone.eta_ticks}t`}
-                </>
-              )}
-            </Tooltip>
-          </CircleMarker>
-        );
-      })}
+      {state?.drones.map((drone) => (
+        <DroneMarker
+          key={drone.id}
+          drone={drone}
+          selected={selectedDrone === drone.id}
+          dimmed={selectedDrone !== null && selectedDrone !== drone.id}
+          onSelect={() => onSelectDrone(selectedDrone === drone.id ? null : drone.id)}
+        />
+      ))}
+
     </MapContainer>
   );
 }
