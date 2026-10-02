@@ -153,6 +153,9 @@ class Task:
     completed_tick: int | None = None
     inspection_duration: int = 40
     origin: TaskOrigin = "auto"  # tags every row in the metrics CSV
+    # TRUST SEAM (Step 8): mirrors the asset's requirement so a bidder sees it in
+    # the broadcast without reaching into Asset.
+    redundancy_required: int = 1
 
 
 @dataclass(frozen=True)
@@ -247,3 +250,9 @@ class SimState:
     # Monotonic counters for id generation -- kept on state so a run stays
     # reproducible from the seed rather than depending on object addresses.
     next_task_seq: int = 0
+
+    # asset_id -> manager priority awaiting a generated task. Manager intent
+    # enters as an uncertainty injection (see tasks.inject_region_priority), but
+    # the priority *level* has to survive until generation runs next tick.
+    # Consumed and cleared when the task is created.
+    pending_priority: dict[str, int] = field(default_factory=dict)

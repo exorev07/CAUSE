@@ -12,8 +12,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 2 — living simulation, headless |
-| **Last completed** | Step 1 — foundations (23 tests green, ruff clean) |
+| **Current step** | Step 3 — server + live map |
+| **Last completed** | Step 2 — headless simulation at equilibrium (66 tests green) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -36,8 +36,8 @@ claims.
 | Step | Scope | State |
 |---|---|---|
 | 1 | `config`, `types`, `grid`, `planner`, `assets` + tests | **done** |
-| 2 | `drone`, `bidding/*`, `sim` tick loop, `weather`, `metrics` | in progress |
-| 3 | `server` + `/ws`, React + Vite + Leaflet, live map | next |
+| 2 | `drone`, `bidding/*`, `sim` tick loop, `weather`, `metrics` | **done** |
+| 3 | `server` + `/ws`, React + Vite + Leaflet, live map | in progress |
 | 4 | Manager interaction: region select, no-fly drawing, trails, stress inject | |
 | 5 | Experiment harness + `analyze.py`; baseline results table | |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |

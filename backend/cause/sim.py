@@ -1,0 +1,558 @@
+"""The simulation: owns SimState and advances it one tick at a time.
+
+Tick order is deliberate and documented in docs/architecture.md. Two orderings are
+load-bearing:
+
+1. The safety floor is evaluated BEFORE any policy call, so a learned policy can
+   never be consulted about -- and therefore never learn to prefer -- a forbidden
+   bid. The guarantee is structural, not procedural.
+
+2. Queued commands apply only at step 1, so a run is reproducible from
+   (seed, command log). That is what makes experiments replayable.
+
+Run headless:
+    python -m cause.sim --ticks 2000 --seed 42
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+
+from . import assets as assets_mod
+from . import drone as drone_mod
+from . import tasks as tasks_mod
+from .bidding import auction
+from .bidding.fixed import FixedFormulaBidPolicy, NearestTaskBidPolicy
+from .bidding.policy import BidContext, BidPolicy, Observation, PeerSnapshot, TaskView
+from .bidding.safety import SafetyFloor
+from .config import SimConfig
+from .grid import Grid, ReservationTable
+from .metrics import MetricsLogger
+from .planner import PathPlanner
+from .types import (
+    Award,
+    BaseStation,
+    Bid,
+    Drone,
+    DroneState,
+    Event,
+    EventKind,
+    SimState,
+    Task,
+    TaskStatus,
+    WeatherState,
+)
+from .weather import WeatherModel
+
+POLICIES: dict[str, type] = {
+    "fixed": FixedFormulaBidPolicy,
+    "nearest": NearestTaskBidPolicy,
+}
+
+
+def build_observation(state: SimState, drone: Drone, grid_revision: int) -> Observation:
+    """What this drone is allowed to know right now.
+
+    THE COMMS SEAM (Step 6). Today every drone sees every peer and exact fleet
+    aggregates. Adding range limits and dropout means filtering `peers` and
+    degrading the aggregates *here* -- no policy, auction or sim code changes.
+    """
+    peers: list[PeerSnapshot] = []
+    for other in state.drones.values():
+        if other.id == drone.id or other.state == DroneState.GROUNDED:
+            continue
+        # Step 6: skip peers outside drone.comms_range, or drop probabilistically.
+        committed = None
+        if other.current_task_id is not None:
+            task = state.tasks.get(other.current_task_id)
+            committed = task.cell if task else None
+        peers.append(
+            PeerSnapshot(
+                drone_id=other.id,
+                pos=other.pos,
+                state=other.state,
+                battery=other.battery,
+                committed_task_cell=committed,
+            )
+        )
+
+    live = [d for d in state.drones.values() if d.state != DroneState.GROUNDED]
+    fleet_mean_battery = float(np.mean([d.battery for d in live])) if live else 0.0
+    open_count = sum(1 for t in state.tasks.values() if t.status == TaskStatus.OPEN)
+
+    return Observation(
+        tick=state.tick,
+        self_id=drone.id,
+        self_pos=drone.pos,
+        self_battery=drone.battery,
+        self_trust=drone.trust,
+        self_state=drone.state,
+        self_bundle_size=len(drone.bundle),
+        home_base=drone.home_base,
+        peers=peers,
+        open_task_count=open_count,
+        fleet_mean_battery=fleet_mean_battery,
+        grid_revision=grid_revision,
+        wind_speed=state.weather.wind_speed,
+    )
+
+
+def task_view(task: Task) -> TaskView:
+    """Narrow a Task to what a bidder is told in the broadcast."""
+    return TaskView(
+        task_id=task.id,
+        cell=task.cell,
+        info_value=task.info_value,
+        priority=task.priority,
+        requires_close_inspection=False,
+        created_tick=task.created_tick,
+        redundancy_required=task.redundancy_required,
+    )
+
+
+class Simulation:
+    """Owns the world and advances it. Pure logic -- no I/O, no asyncio."""
+
+    def __init__(
+        self,
+        config: SimConfig | None = None,
+        policy: BidPolicy | None = None,
+        metrics: MetricsLogger | None = None,
+    ) -> None:
+        self.config = config or SimConfig()
+        self.rng = np.random.default_rng(self.config.seed)
+
+        self.grid = Grid(self.config.grid)
+        self._scatter_obstacles()
+
+        self.reservations = ReservationTable()
+        self.planner = PathPlanner(self.grid, self.reservations)
+        self.safety = SafetyFloor(self.config.safety)
+        self.policy: BidPolicy = policy or FixedFormulaBidPolicy(self.config.weights)
+        self.metrics = metrics or MetricsLogger()
+
+        self.weather = WeatherModel(
+            self.config.weather,
+            self.rng,
+            severe_threshold=self.config.safety.max_wind_speed,
+        )
+
+        base_stations = self._make_base_stations()
+        self.state = SimState(
+            tick=0,
+            drones=self._make_drones(base_stations),
+            assets=assets_mod.generate_assets(
+                self.rng, self.grid, self.config.assets, self.config.grid
+            ),
+            tasks={},
+            base_stations=base_stations,
+            weather=WeatherState(wind_speed=self.config.weather.base_wind),
+            event_log=deque(maxlen=self.config.event_log_size),
+        )
+
+        # Commands land here and are drained at step 1 of the next tick, never
+        # applied mid-tick -- that is what keeps a run replayable.
+        self._pending: list = []
+        self._awards_last_tick: list[Award] = []
+
+    # -- setup ------------------------------------------------------------
+
+    def _scatter_obstacles(self) -> None:
+        """Place building blocks so A* has something to route around."""
+        g = self.config.grid
+        count = max(4, (g.width * g.height) // 2500)
+        for _ in range(count):
+            w = int(self.rng.integers(4, 14))
+            h = int(self.rng.integers(4, 14))
+            x = int(self.rng.integers(1, max(2, g.width - w - 1)))
+            y = int(self.rng.integers(1, max(2, g.height - h - 1)))
+            self.grid.add_obstacle_rect(x, y, x + w, y + h)
+
+    def _make_base_stations(self) -> list[BaseStation]:
+        g = self.config.grid
+        spots = [
+            (g.width // 4, g.height // 2, 0),
+            (3 * g.width // 4, g.height // 2, 0),
+        ][: self.config.base_station_count]
+        out: list[BaseStation] = []
+        for i, cell in enumerate(spots):
+            cell = self._nearest_free(cell)
+            out.append(BaseStation(id=f"base-{i + 1}", cell=cell, slots=8))
+        return out
+
+    def _nearest_free(self, cell: tuple[int, int, int]) -> tuple[int, int, int]:
+        """Walk outward until a free cell is found. Bases must not sit in walls."""
+        if self.grid.is_free(cell):
+            return cell
+        x, y, layer = cell
+        for radius in range(1, 40):
+            for dx in range(-radius, radius + 1):
+                for dy in (-radius, radius):
+                    for cx, cy in ((x + dx, y + dy), (x + dy, y + dx)):
+                        candidate = (cx, cy, layer)
+                        if self.grid.in_bounds(candidate) and self.grid.is_free(candidate):
+                            return candidate
+        return cell
+
+    def _make_drones(self, base_stations: list[BaseStation]) -> dict[str, Drone]:
+        drones: dict[str, Drone] = {}
+        for i in range(self.config.drones.count):
+            base = base_stations[i % len(base_stations)]
+            drone_id = f"d-{i:02d}"
+            drones[drone_id] = Drone(
+                id=drone_id,
+                pos=(float(base.cell[0]), float(base.cell[1]), 0),
+                home_base=base.cell,
+                state=DroneState.IDLE,
+                battery=self.config.drones.battery_capacity,
+                speed=self.config.drones.speed,
+                comms_range=self.config.drones.comms_range_cells,
+            )
+        return drones
+
+    # -- commands ---------------------------------------------------------
+
+    def queue_command(self, command) -> None:
+        """Accept a manager command for application at the next tick boundary."""
+        self._pending.append(command)
+
+    # -- the tick loop ----------------------------------------------------
+
+    def tick(self) -> None:
+        """Advance the world one step. The order here is the architecture."""
+        if self.state.paused:
+            return
+
+        self.state.tick += 1
+        dt = self.config.dt
+
+        self._step_environment(dt)          # 1
+        self._step_task_generation()        # 2
+        awards = self._step_auction()       # 3
+        self._step_replan()                 # 4
+        self._step_movement(dt)             # 5
+        self._step_execution()              # 6
+        self._step_battery(dt)              # 7
+        self.metrics.log_tick(self.state, len(awards))  # 8
+        # 9 (broadcast) is the server's job, not the simulation's.
+
+    def _step_environment(self, dt: float) -> None:
+        self._apply_pending_commands()
+        self.state.weather = self.weather.step(self.state.tick)
+        for asset in self.state.assets.values():
+            assets_mod.grow_uncertainty(asset, dt)
+
+    def _apply_pending_commands(self) -> None:
+        pending, self._pending = self._pending, []
+        for command in pending:
+            command(self)  # commands are callables; see commands.py (Step 3)
+
+    def _step_task_generation(self) -> None:
+        tasks_mod.generate_tasks(self.state, self.config.tasks)
+        tasks_mod.expire_stale_tasks(self.state, self.config.tasks)
+
+    def _step_auction(self) -> list[Award]:
+        """Collect bids and award tasks.
+
+        The ordering inside the inner loop is the architectural claim:
+        floor -> planner -> policy. A* is skipped for floor-rejected candidates,
+        which is both correct and the fast path.
+        """
+        open_tasks = [t for t in self.state.tasks.values() if t.status == TaskStatus.OPEN]
+        if not open_tasks:
+            self._awards_last_tick = []
+            self.state.last_awards = []
+            return []
+
+        candidates = [
+            d
+            for d in self.state.drones.values()
+            if d.is_available_to_bid() and d.current_task_id is None
+        ]
+        if not candidates:
+            self._awards_last_tick = []
+            self.state.last_awards = []
+            return []
+
+        bids: list[Bid] = []
+        for drone in candidates:
+            obs = build_observation(self.state, drone, self.grid.revision)
+            for task in open_tasks:
+                view = task_view(task)
+
+                # THE FLOOR, FIRST. The policy is never asked about a bid this
+                # rejects, so it cannot learn to override it.
+                verdict = self.safety.check(obs, view)
+                if not verdict.allowed:
+                    continue
+
+                path = self.planner.plan(drone.cell, task.cell)
+                if path is None:
+                    continue
+
+                ctx = BidContext(
+                    observation=obs,
+                    task=view,
+                    path_cost=path.cost,
+                    path_length=len(path.cells),
+                    reachable=True,
+                )
+                value, components = self.policy.score(ctx)
+                if not np.isfinite(value):
+                    continue
+                bids.append(
+                    Bid(
+                        drone_id=drone.id,
+                        task_id=task.id,
+                        value=value,
+                        components=components,
+                        path_cost=path.cost,
+                    )
+                )
+
+        awards = auction.resolve(bids)
+        for award in awards:
+            self._assign(award)
+
+        self._awards_last_tick = awards
+        self.state.last_awards = awards
+        return awards
+
+    def _assign(self, award: Award) -> None:
+        drone = self.state.drones[award.drone_id]
+        task = self.state.tasks[award.task_id]
+
+        path = self.planner.plan(drone.cell, task.cell)
+        if path is None:
+            # The world changed between bidding and assignment. Leave it open.
+            return
+
+        task.status = TaskStatus.ASSIGNED
+        task.assigned_drone_id = drone.id
+        task.assigned_tick = self.state.tick
+
+        drone.current_task_id = task.id
+        drone.bundle = [task.id]
+        drone.state = DroneState.MOVING
+        drone.grid_rev_seen = self.grid.revision
+        drone_mod.assign_path(drone, path.cells)
+
+    def _step_replan(self) -> None:
+        """Replan anyone whose map is stale -- the no-fly-zone response path."""
+        for drone in self.state.drones.values():
+            if drone.state not in (DroneState.MOVING, DroneState.RETURNING):
+                continue
+            if drone.grid_rev_seen == self.grid.revision:
+                continue
+
+            drone.grid_rev_seen = self.grid.revision
+            target = self._target_cell(drone)
+            if target is None:
+                continue
+
+            path = self.planner.plan(drone.cell, target)
+            if path is None:
+                # Goal became unreachable: release the task for re-auction.
+                self._abandon(drone, "unreachable after map change")
+                continue
+            drone_mod.assign_path(drone, path.cells)
+
+    def _target_cell(self, drone: Drone) -> tuple[int, int, int] | None:
+        if drone.state == DroneState.RETURNING:
+            return drone.home_base
+        if drone.current_task_id is None:
+            return None
+        task = self.state.tasks.get(drone.current_task_id)
+        return task.cell if task else None
+
+    def _abandon(self, drone: Drone, reason: str) -> None:
+        task_id = drone.current_task_id
+        if task_id is not None:
+            task = self.state.tasks.get(task_id)
+            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                task.assigned_tick = None
+        drone_mod.clear_task(drone)
+        drone.state = DroneState.IDLE
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.TASK_ABANDONED,
+                text=f"{drone.id} abandoned {task_id}: {reason}",
+                severity="warning",
+            )
+        )
+
+    def _step_movement(self, dt: float) -> None:
+        for drone in self.state.drones.values():
+            drone_mod.advance(drone, dt, self.config.drones)
+
+    def _step_execution(self) -> None:
+        for drone in self.state.drones.values():
+            if drone.state == DroneState.MOVING:
+                task = (
+                    self.state.tasks.get(drone.current_task_id)
+                    if drone.current_task_id
+                    else None
+                )
+                if task is not None and drone_mod.is_at(drone, task.cell):
+                    task.status = TaskStatus.IN_PROGRESS
+                    drone_mod.begin_inspection(drone, task.inspection_duration)
+
+            elif drone.state == DroneState.INSPECTING:
+                drone.inspect_ticks_left -= 1
+                if drone.inspect_ticks_left > 0:
+                    continue
+                self._complete_inspection(drone)
+
+            elif drone.state == DroneState.RETURNING and drone_mod.is_at(
+                drone, drone.home_base
+            ):
+                drone.state = DroneState.CHARGING
+
+            elif drone.state == DroneState.CHARGING and drone.battery >= 99.5:
+                drone.state = DroneState.IDLE
+
+    def _complete_inspection(self, drone: Drone) -> None:
+        task = self.state.tasks.get(drone.current_task_id) if drone.current_task_id else None
+        if task is None:
+            drone_mod.clear_task(drone)
+            drone.state = DroneState.IDLE
+            return
+
+        asset = self.state.assets.get(task.asset_id)
+        resolved = assets_mod.record_inspection(asset, self.state.tick) if asset else 0.0
+
+        task.status = TaskStatus.DONE
+        task.completed_tick = self.state.tick
+        drone.tasks_completed += 1
+        drone_mod.clear_task(drone)
+        drone.state = DroneState.IDLE
+
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.TASK_COMPLETED,
+                text=(
+                    f"{drone.id} inspected {task.asset_id} "
+                    f"(uncertainty resolved {resolved:.2f})"
+                ),
+            )
+        )
+
+    def _step_battery(self, dt: float) -> None:
+        for drone in self.state.drones.values():
+            was_flying = drone.state != DroneState.GROUNDED
+            drone_mod.apply_battery(drone, dt, self.config.drones)
+
+            if was_flying and drone.state == DroneState.GROUNDED:
+                self._abandon_grounded(drone)
+                continue
+
+            if drone.state in (DroneState.CHARGING, DroneState.GROUNDED, DroneState.RETURNING):
+                continue
+
+            # In-flight safety: the same constraints as the bidding floor, applied
+            # to a drone already committed.
+            reason = self.safety.must_return_to_base(drone.battery, state_wind(self.state))
+            if reason is not None:
+                self._force_return(drone, reason)
+
+    def _abandon_grounded(self, drone: Drone) -> None:
+        task_id = drone.current_task_id
+        if task_id is not None:
+            task = self.state.tasks.get(task_id)
+            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                task.assigned_tick = None
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.DRONE_GROUNDED,
+                text=f"{drone.id} grounded: battery depleted",
+                severity="critical",
+            )
+        )
+
+    def _force_return(self, drone: Drone, reason: str) -> None:
+        task_id = drone.current_task_id
+        if task_id is not None:
+            task = self.state.tasks.get(task_id)
+            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                task.assigned_tick = None
+
+        drone_mod.clear_task(drone)
+        drone.state = DroneState.RETURNING
+        path = self.planner.plan(drone.cell, drone.home_base)
+        drone_mod.assign_path(drone, path.cells if path else [])
+
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.WEATHER_HOLD
+                if reason == "severe_weather"
+                else EventKind.DRONE_RETURNING,
+                text=f"{drone.id} returning to base: {reason}",
+                severity="warning",
+            )
+        )
+
+    # -- driving ----------------------------------------------------------
+
+    def run(self, ticks: int) -> None:
+        for _ in range(ticks):
+            self.tick()
+
+
+def state_wind(state: SimState) -> float:
+    return state.weather.wind_speed
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the CAUSE simulation headless.")
+    parser.add_argument("--ticks", type=int, default=2000)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--policy", choices=sorted(POLICIES), default="fixed")
+    parser.add_argument("--out", type=Path, default=None, help="write CSVs to this directory")
+    args = parser.parse_args()
+
+    config = SimConfig(seed=args.seed)
+    policy_cls = POLICIES[args.policy]
+    policy = (
+        policy_cls(config.weights) if policy_cls is FixedFormulaBidPolicy else policy_cls()
+    )
+
+    sim = Simulation(config, policy=policy, metrics=MetricsLogger(run_dir=args.out))
+    sim.run(args.ticks)
+    summary = sim.metrics.finalise(sim.state, config, policy.name)
+
+    print(f"\n  CAUSE  |  policy={summary['policy']}  seed={summary['seed']}  "
+          f"ticks={summary['ticks']}")
+    print("  " + "-" * 56)
+    for key in (
+        "tasks_created",
+        "tasks_completed",
+        "completion_rate",
+        "mean_latency_ticks",
+        "p95_latency_ticks",
+        "mean_wait_ticks",
+        "total_energy",
+        "load_gini",
+        "drones_grounded",
+        "final_mean_uncertainty",
+    ):
+        print(f"  {key:<26} {summary[key]}")
+    if args.out:
+        print(f"\n  wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()

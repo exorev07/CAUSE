@@ -34,15 +34,21 @@ class DroneConfig:
     """Per-drone physical parameters. Uniform fleet for now."""
 
     count: int = 10
-    speed: float = 0.8  # cells per tick
+    # 2.0 cells/tick crosses the 200-cell map in ~100 ticks. At 0.8 a single
+    # transit cost more battery than a sortie could afford, so the fleet spent
+    # almost all its time commuting and uncertainty outran it.
+    speed: float = 2.0
     battery_capacity: float = 100.0
 
-    # Drain per tick, by activity. Climbing is listed now so the 2.5D phase has
+    # Drain per tick, by activity. Tuned so one charge supports a multi-task
+    # sortie rather than a single trip: with drain_move at 0.035 a drone burned
+    # ~75% battery per outing, which starved throughput and let fleet-wide
+    # uncertainty saturate at 1.0. Climbing is listed now so the 2.5D phase has
     # a number to use rather than inventing one later.
     drain_idle: float = 0.002
-    drain_move: float = 0.035
-    drain_inspect: float = 0.015
-    drain_climb: float = 0.060
+    drain_move: float = 0.012
+    drain_inspect: float = 0.005
+    drain_climb: float = 0.030
 
     charge_rate: float = 0.9  # per tick while docked
     comms_range_cells: float = 60.0  # unused until Step 6 (comms seam)
@@ -85,7 +91,7 @@ class TaskConfig:
 
     # info_value = criticality * uncertainty; above this, generate a task.
     generation_threshold: float = 0.35
-    inspection_duration: int = 40  # ticks on-station
+    inspection_duration: int = 20  # ticks on-station
     # An open task nobody bid on for this long is dropped and re-scored later.
     stale_after_ticks: int = 600
 

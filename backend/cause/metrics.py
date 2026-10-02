@@ -1,0 +1,296 @@
+"""Metrics logging to CSV. On from the very first run, never bolted on.
+
+The paper needs eight metrics across a comparison matrix. Retrofitting logging in
+November is the standard way a semester project ends up with working code and no
+publishable results, so this ships in Step 2 even though nothing reads it yet.
+
+Three files per run, at different granularities, because the paper needs different
+cuts: `ticks.csv` for time series (recovery curves), `tasks.csv` for per-task
+latency distributions, `drones.csv` for load balance and energy.
+
+The discipline that matters: **no number enters the paper unless it traces to a
+data/runs/<id>/ directory.** `summary.json` is what `analyze.py` reads.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from .types import DroneState, SimState, TaskStatus
+
+if TYPE_CHECKING:
+    from .config import SimConfig
+
+TICK_FIELDS = (
+    "tick",
+    "tasks_open",
+    "tasks_assigned",
+    "tasks_done",
+    "tasks_failed",
+    "mean_uncertainty",
+    "max_uncertainty",
+    "mean_info_value",
+    "mean_battery",
+    "min_battery",
+    "drones_idle",
+    "drones_moving",
+    "drones_inspecting",
+    "drones_charging",
+    "drones_grounded",
+    "awards_this_tick",
+    "wind_speed",
+    "load_gini",
+)
+
+TASK_FIELDS = (
+    "task_id",
+    "asset_id",
+    "origin",
+    "priority",
+    "info_value",
+    "status",
+    "assigned_drone_id",
+    "created_tick",
+    "assigned_tick",
+    "completed_tick",
+    "wait_ticks",
+    "service_ticks",
+    "total_latency_ticks",
+)
+
+DRONE_FIELDS = (
+    "drone_id",
+    "tasks_completed",
+    "distance_travelled",
+    "energy_used",
+    "flight_time_s",
+    "final_battery",
+    "final_state",
+    "trust",
+)
+
+
+def gini(values: list[float]) -> float:
+    """Inequality of work across the fleet. 0 = perfectly even, 1 = one drone does all.
+
+    This is the load-balance/fairness metric: are some drones overworked while
+    others idle? Chosen over variance because it is scale-free, so runs with
+    different task volumes stay comparable.
+    """
+    if not values:
+        return 0.0
+    arr = np.sort(np.asarray(values, dtype=float))
+    total = arr.sum()
+    if total <= 0:
+        return 0.0
+    n = len(arr)
+    index = np.arange(1, n + 1)
+    return float((2.0 * (index * arr).sum()) / (n * total) - (n + 1.0) / n)
+
+
+def tick_row(state: SimState, awards_this_tick: int) -> dict[str, Any]:
+    """One row of time-series metrics. Also powers the dashboard's live strip."""
+    statuses = [t.status for t in state.tasks.values()]
+    batteries = [d.battery for d in state.drones.values()]
+    uncertainties = [a.uncertainty for a in state.assets.values()]
+    info_values = [a.criticality * a.uncertainty for a in state.assets.values()]
+    states = [d.state for d in state.drones.values()]
+
+    return {
+        "tick": state.tick,
+        "tasks_open": statuses.count(TaskStatus.OPEN),
+        "tasks_assigned": statuses.count(TaskStatus.ASSIGNED)
+        + statuses.count(TaskStatus.IN_PROGRESS),
+        "tasks_done": statuses.count(TaskStatus.DONE),
+        "tasks_failed": statuses.count(TaskStatus.FAILED),
+        "mean_uncertainty": round(float(np.mean(uncertainties)), 6) if uncertainties else 0.0,
+        "max_uncertainty": round(float(np.max(uncertainties)), 6) if uncertainties else 0.0,
+        "mean_info_value": round(float(np.mean(info_values)), 6) if info_values else 0.0,
+        "mean_battery": round(float(np.mean(batteries)), 4) if batteries else 0.0,
+        "min_battery": round(float(np.min(batteries)), 4) if batteries else 0.0,
+        "drones_idle": states.count(DroneState.IDLE),
+        "drones_moving": states.count(DroneState.MOVING) + states.count(DroneState.RETURNING),
+        "drones_inspecting": states.count(DroneState.INSPECTING),
+        "drones_charging": states.count(DroneState.CHARGING),
+        "drones_grounded": states.count(DroneState.GROUNDED),
+        "awards_this_tick": awards_this_tick,
+        "wind_speed": round(state.weather.wind_speed, 4),
+        "load_gini": round(gini([float(d.tasks_completed) for d in state.drones.values()]), 6),
+    }
+
+
+class MetricsLogger:
+    """Writes per-tick, per-task and per-drone CSVs plus a summary.
+
+    `run_dir=None` keeps everything in memory, which is what the live server and
+    the test suite want -- only the experiment harness needs files on disk.
+    """
+
+    def __init__(self, run_dir: Path | None = None, run_id: str | None = None) -> None:
+        self.run_id = run_id or datetime.now(UTC).strftime("run-%Y%m%d-%H%M%S")
+        self.run_dir = run_dir
+        self.rows: list[dict[str, Any]] = []
+        self._tick_file = None
+        self._tick_writer: csv.DictWriter | None = None
+
+        if run_dir is not None:
+            run_dir.mkdir(parents=True, exist_ok=True)
+            self._tick_file = (run_dir / "ticks.csv").open("w", newline="", encoding="utf-8")
+            self._tick_writer = csv.DictWriter(self._tick_file, fieldnames=TICK_FIELDS)
+            self._tick_writer.writeheader()
+
+    def log_tick(self, state: SimState, awards_this_tick: int = 0) -> dict[str, Any]:
+        row = tick_row(state, awards_this_tick)
+        self.rows.append(row)
+        if self._tick_writer is not None:
+            self._tick_writer.writerow(row)
+        return row
+
+    @property
+    def latest(self) -> dict[str, Any]:
+        return self.rows[-1] if self.rows else {}
+
+    def write_tasks(self, state: SimState) -> None:
+        """Per-task latency breakdown.
+
+        Wait vs. service time are separated deliberately: a slow system might be
+        slow because nobody bid (wait) or because the trip was long (service), and
+        those have different fixes. The paper needs to tell them apart.
+        """
+        if self.run_dir is None:
+            return
+        path = self.run_dir / "tasks.csv"
+        with path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=TASK_FIELDS)
+            writer.writeheader()
+            for task in state.tasks.values():
+                wait = (
+                    task.assigned_tick - task.created_tick
+                    if task.assigned_tick is not None
+                    else None
+                )
+                service = (
+                    task.completed_tick - task.assigned_tick
+                    if task.completed_tick is not None and task.assigned_tick is not None
+                    else None
+                )
+                total = (
+                    task.completed_tick - task.created_tick
+                    if task.completed_tick is not None
+                    else None
+                )
+                writer.writerow(
+                    {
+                        "task_id": task.id,
+                        "asset_id": task.asset_id,
+                        "origin": task.origin,
+                        "priority": task.priority,
+                        "info_value": round(task.info_value, 6),
+                        "status": task.status.value,
+                        "assigned_drone_id": task.assigned_drone_id or "",
+                        "created_tick": task.created_tick,
+                        "assigned_tick": task.assigned_tick
+                        if task.assigned_tick is not None
+                        else "",
+                        "completed_tick": task.completed_tick
+                        if task.completed_tick is not None
+                        else "",
+                        "wait_ticks": wait if wait is not None else "",
+                        "service_ticks": service if service is not None else "",
+                        "total_latency_ticks": total if total is not None else "",
+                    }
+                )
+
+    def write_drones(self, state: SimState) -> None:
+        if self.run_dir is None:
+            return
+        path = self.run_dir / "drones.csv"
+        with path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=DRONE_FIELDS)
+            writer.writeheader()
+            for drone in state.drones.values():
+                writer.writerow(
+                    {
+                        "drone_id": drone.id,
+                        "tasks_completed": drone.tasks_completed,
+                        "distance_travelled": round(drone.distance_travelled, 4),
+                        "energy_used": round(drone.energy_used, 4),
+                        "flight_time_s": round(drone.flight_time_s, 2),
+                        "final_battery": round(drone.battery, 4),
+                        "final_state": drone.state.value,
+                        "trust": round(drone.trust, 4),
+                    }
+                )
+
+    def summarise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:
+        """Headline numbers for one run -- the unit `analyze.py` aggregates."""
+        tasks = list(state.tasks.values())
+        done = [t for t in tasks if t.status == TaskStatus.DONE]
+        latencies = [
+            t.completed_tick - t.created_tick
+            for t in done
+            if t.completed_tick is not None
+        ]
+        waits = [
+            t.assigned_tick - t.created_tick for t in done if t.assigned_tick is not None
+        ]
+        completed_counts = [float(d.tasks_completed) for d in state.drones.values()]
+
+        return {
+            "run_id": self.run_id,
+            "policy": policy_name,
+            "seed": config.seed,
+            "ticks": state.tick,
+            "tasks_created": len(tasks),
+            "tasks_completed": len(done),
+            # Of the work the system generated, how much did it actually finish?
+            "completion_rate": round(len(done) / len(tasks), 6) if tasks else 0.0,
+            "mean_latency_ticks": round(float(np.mean(latencies)), 3) if latencies else None,
+            "p95_latency_ticks": (
+                round(float(np.percentile(latencies, 95)), 3) if latencies else None
+            ),
+            "mean_wait_ticks": round(float(np.mean(waits)), 3) if waits else None,
+            "total_energy": round(sum(d.energy_used for d in state.drones.values()), 4),
+            "total_distance": round(sum(d.distance_travelled for d in state.drones.values()), 4),
+            "load_gini": round(gini(completed_counts), 6),
+            "drones_grounded": sum(
+                1 for d in state.drones.values() if d.state == DroneState.GROUNDED
+            ),
+            "final_mean_uncertainty": round(
+                float(np.mean([a.uncertainty for a in state.assets.values()])), 6
+            )
+            if state.assets
+            else 0.0,
+        }
+
+    def finalise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:
+        """Close files and write tasks.csv, drones.csv, config.json, summary.json.
+
+        The config snapshot is what makes a run reproducible months later: seed
+        plus config plus command log fully determines it.
+        """
+        summary = self.summarise(state, config, policy_name)
+
+        if self._tick_file is not None:
+            self._tick_file.close()
+            self._tick_file = None
+            self._tick_writer = None
+
+        if self.run_dir is not None:
+            self.write_tasks(state)
+            self.write_drones(state)
+            (self.run_dir / "config.json").write_text(
+                json.dumps(asdict(config), indent=2), encoding="utf-8"
+            )
+            (self.run_dir / "summary.json").write_text(
+                json.dumps(summary, indent=2), encoding="utf-8"
+            )
+
+        return summary
