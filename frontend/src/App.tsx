@@ -1,0 +1,116 @@
+/**
+ * Dashboard shell: map on the left, panels on the right, controls across the top.
+ */
+
+import { useCallback, useState } from 'react';
+import { useSimSocket } from './hooks/useSimSocket';
+import { SimMap } from './components/SimMap';
+import { FleetPanel } from './components/FleetPanel';
+import { TaskPanel } from './components/TaskPanel';
+import { MetricsStrip } from './components/MetricsStrip';
+import { ControlBar, type DrawMode } from './components/ControlBar';
+import type { LatLon } from './types';
+import './App.css';
+
+export default function App() {
+  const { status, init, state, trails, lastAck, send, clearTrails } = useSimSocket();
+
+  const [selectedDrone, setSelectedDrone] = useState<string | null>(null);
+  const [drawMode, setDrawMode] = useState<DrawMode>('none');
+  const [priority, setPriority] = useState(3);
+  const [showTrails, setShowTrails] = useState(true);
+  const [showPaths, setShowPaths] = useState(true);
+  const [showObstacles, setShowObstacles] = useState(true);
+
+  const handleRegion = useCallback(
+    (bounds: { sw: LatLon; ne: LatLon }) => {
+      if (drawMode === 'nofly') {
+        send('add_no_fly_zone', {
+          polygon: [
+            bounds.sw,
+            [bounds.sw[0], bounds.ne[1]],
+            bounds.ne,
+            [bounds.ne[0], bounds.sw[1]],
+          ],
+          blocked_layers: [0],
+          label: 'manager zone',
+        });
+      } else {
+        send('select_region', { bounds, priority });
+      }
+      setDrawMode('none');
+    },
+    [drawMode, priority, send],
+  );
+
+  const handleReset = useCallback(() => {
+    clearTrails();
+    send('reset', {});
+  }, [clearTrails, send]);
+
+  if (!init) {
+    return (
+      <div className="loading">
+        <div className="loading-inner">
+          <h1>CAUSE</h1>
+          <p className="muted">
+            {status === 'closed'
+              ? 'backend unreachable — start it with: PYTHONPATH=backend python -m uvicorn cause.server:app'
+              : 'connecting to simulation…'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <ControlBar
+        state={state} status={status} send={send}
+        drawMode={drawMode} setDrawMode={setDrawMode}
+        priority={priority} setPriority={setPriority}
+        showTrails={showTrails} setShowTrails={setShowTrails}
+        showPaths={showPaths} setShowPaths={setShowPaths}
+        showObstacles={showObstacles} setShowObstacles={setShowObstacles}
+        onReset={handleReset}
+      />
+
+      {state && <MetricsStrip state={state} init={init} />}
+
+      <div className="body">
+        <div className="map-wrap">
+          <SimMap
+            init={init} state={state} trails={trails}
+            selectedDrone={selectedDrone} onSelectDrone={setSelectedDrone}
+            drawMode={drawMode} onRegion={handleRegion}
+            showTrails={showTrails} showPaths={showPaths}
+            showObstacles={showObstacles}
+          />
+          {drawMode !== 'none' && (
+            <div className="draw-hint">
+              drag to {drawMode === 'nofly' ? 'draw a no-fly zone' : `flag a region at priority ${priority}`}
+              <button onClick={() => setDrawMode('none')}>cancel</button>
+            </div>
+          )}
+          {lastAck && !lastAck.ok && (
+            <div className="toast error">{lastAck.error?.message}</div>
+          )}
+        </div>
+
+        <aside className="sidebar">
+          {state && (
+            <>
+              <FleetPanel
+                state={state}
+                selectedDrone={selectedDrone}
+                onSelectDrone={setSelectedDrone}
+                minBatteryToBid={init.config.min_battery_to_bid}
+              />
+              <TaskPanel state={state} />
+            </>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,281 @@
+/**
+ * The Leaflet map and every overlay on it.
+ *
+ * Layer order matters — later layers draw on top:
+ *   obstacles → no-fly zones → base stations → assets → trails → paths → drones
+ *
+ * Drones are drawn last so they are never hidden behind an asset marker.
+ */
+
+import { useMemo } from 'react';
+import {
+  Circle,
+  CircleMarker,
+  MapContainer,
+  Polygon,
+  Polyline,
+  Rectangle,
+  TileLayer,
+  Tooltip,
+} from 'react-leaflet';
+import type { AssetFrame, InitFrame, LatLon, StateFrame } from '../types';
+import { RegionSelect } from './RegionSelect';
+import { uncertaintyColor, STATE_COLORS } from '../lib/colors';
+
+interface Props {
+  init: InitFrame;
+  state: StateFrame | null;
+  trails: Map<string, LatLon[]>;
+  selectedDrone: string | null;
+  onSelectDrone: (id: string | null) => void;
+  drawMode: 'none' | 'region' | 'nofly';
+  onRegion: (bounds: { sw: LatLon; ne: LatLon }) => void;
+  showTrails: boolean;
+  showPaths: boolean;
+  showObstacles: boolean;
+}
+
+export function SimMap({
+  init,
+  state,
+  trails,
+  selectedDrone,
+  onSelectDrone,
+  drawMode,
+  onRegion,
+  showTrails,
+  showPaths,
+  showObstacles,
+}: Props) {
+  const { origin, cell_size_deg, width, height } = init.config.grid;
+  const center: LatLon = [
+    origin[0] + (height * cell_size_deg) / 2,
+    origin[1] + (width * cell_size_deg) / 2,
+  ];
+
+  const assetState = useMemo(() => {
+    const map = new Map<string, AssetFrame>();
+    for (const a of state?.assets ?? []) map.set(a.id, a);
+    return map;
+  }, [state?.assets]);
+
+  /**
+   * Obstacles are ~1500 individual cells. Rendering each as its own Rectangle
+   * is far too slow, so merge horizontal runs into strips first — roughly an
+   * order of magnitude fewer SVG nodes, same picture.
+   */
+  const obstacleStrips = useMemo(() => {
+    const byRow = new Map<number, number[]>();
+    for (const [x, y] of init.obstacles) {
+      const row = byRow.get(y) ?? [];
+      row.push(x);
+      byRow.set(y, row);
+    }
+
+    const strips: [LatLon, LatLon][] = [];
+    for (const [y, xsRaw] of byRow) {
+      const xs = [...xsRaw].sort((a, b) => a - b);
+      let start = xs[0];
+      let prev = xs[0];
+      for (let i = 1; i <= xs.length; i++) {
+        const x = xs[i];
+        if (x !== prev + 1) {
+          strips.push([
+            [origin[0] + y * cell_size_deg, origin[1] + start * cell_size_deg],
+            [
+              origin[0] + (y + 1) * cell_size_deg,
+              origin[1] + (prev + 1) * cell_size_deg,
+            ],
+          ]);
+          start = x;
+        }
+        prev = x;
+      }
+    }
+    return strips;
+  }, [init.obstacles, origin, cell_size_deg]);
+
+  return (
+    <MapContainer
+      center={center}
+      zoom={14}
+      className="map"
+      zoomControl={false}
+      preferCanvas
+    >
+      <TileLayer
+        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      />
+
+      {drawMode !== 'none' && <RegionSelect mode={drawMode} onComplete={onRegion} />}
+
+      {showObstacles &&
+        obstacleStrips.map((bounds, i) => (
+          <Rectangle
+            key={`obs-${i}`}
+            bounds={bounds}
+            pathOptions={{
+              color: '#475569',
+              weight: 0,
+              fillColor: '#334155',
+              fillOpacity: 0.55,
+              interactive: false,
+            }}
+          />
+        ))}
+
+      {state?.no_fly_zones.map((zone) => (
+        <Polygon
+          key={zone.id}
+          positions={zone.polygon}
+          pathOptions={{
+            color: '#f87171',
+            weight: 1.5,
+            dashArray: '5 4',
+            fillColor: '#ef4444',
+            fillOpacity: 0.18,
+          }}
+        >
+          <Tooltip sticky>
+            no-fly: {zone.label || zone.id}
+          </Tooltip>
+        </Polygon>
+      ))}
+
+      {/* Comms range around each base — makes the range-limited design visible. */}
+      {init.base_stations.map((base) => (
+        <Circle
+          key={`range-${base.id}`}
+          center={base.pos}
+          radius={base.comms_range_m}
+          pathOptions={{
+            color: '#38bdf8',
+            weight: 1,
+            dashArray: '3 6',
+            fill: false,
+            interactive: false,
+          }}
+        />
+      ))}
+
+      {init.base_stations.map((base) => (
+        <CircleMarker
+          key={base.id}
+          center={base.pos}
+          radius={7}
+          pathOptions={{
+            color: '#0ea5e9',
+            weight: 2,
+            fillColor: '#082f49',
+            fillOpacity: 1,
+          }}
+        >
+          <Tooltip>
+            {base.id} · {base.slots} slots
+          </Tooltip>
+        </CircleMarker>
+      ))}
+
+      {/* Assets, coloured by belief uncertainty — the active-sensing signal. */}
+      {init.assets.map((asset) => {
+        const live = assetState.get(asset.id);
+        const uncertainty = live?.uncertainty ?? 0;
+        return (
+          <CircleMarker
+            key={asset.id}
+            center={asset.pos}
+            radius={3 + asset.criticality * 4}
+            pathOptions={{
+              color: uncertaintyColor(uncertainty),
+              weight: 1,
+              fillColor: uncertaintyColor(uncertainty),
+              fillOpacity: 0.3 + uncertainty * 0.6,
+            }}
+          >
+            <Tooltip>
+              <strong>{asset.id}</strong> · {asset.type}
+              <br />
+              uncertainty {(uncertainty * 100).toFixed(0)}% · criticality{' '}
+              {asset.criticality.toFixed(2)}
+              <br />
+              info value {(live?.info_value ?? 0).toFixed(3)}
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+
+      {/* Solid: where a drone has actually been. */}
+      {showTrails &&
+        [...trails.entries()].map(([id, points]) =>
+          points.length > 1 ? (
+            <Polyline
+              key={`trail-${id}`}
+              positions={points}
+              pathOptions={{
+                color: selectedDrone === id ? '#fbbf24' : '#64748b',
+                weight: selectedDrone === id ? 2.5 : 1.2,
+                opacity: selectedDrone === id ? 0.9 : 0.45,
+                interactive: false,
+              }}
+            />
+          ) : null,
+        )}
+
+      {/* Dashed: where it currently plans to go. A kink between the two lines is
+          dynamic replanning made visible. */}
+      {showPaths &&
+        state?.drones.map((drone) =>
+          drone.path && drone.path.length > 1 ? (
+            <Polyline
+              key={`path-${drone.id}`}
+              positions={[drone.pos, ...drone.path]}
+              pathOptions={{
+                color: selectedDrone === drone.id ? '#fde047' : '#22d3ee',
+                weight: selectedDrone === drone.id ? 2.5 : 1.3,
+                opacity: selectedDrone === drone.id ? 0.95 : 0.5,
+                dashArray: '6 6',
+                interactive: false,
+              }}
+            />
+          ) : null,
+        )}
+
+      {state?.drones.map((drone) => {
+        const selected = selectedDrone === drone.id;
+        return (
+          <CircleMarker
+            key={drone.id}
+            center={drone.pos}
+            radius={selected ? 9 : 6}
+            pathOptions={{
+              color: selected ? '#fde047' : '#e2e8f0',
+              weight: selected ? 3 : 1.5,
+              fillColor: STATE_COLORS[drone.state],
+              fillOpacity: 1,
+            }}
+            eventHandlers={{
+              click: () => onSelectDrone(selected ? null : drone.id),
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -8]}>
+              <strong>{drone.id}</strong> · {drone.state}
+              <br />
+              battery {drone.battery.toFixed(1)}% · heading{' '}
+              {drone.heading.toFixed(0)}&deg;
+              <br />
+              speed {drone.speed.toFixed(1)} cells/tick
+              {drone.task_id && (
+                <>
+                  <br />
+                  task {drone.task_id}
+                  {drone.eta_ticks !== null && ` · eta ${drone.eta_ticks}t`}
+                </>
+              )}
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+    </MapContainer>
+  );
+}

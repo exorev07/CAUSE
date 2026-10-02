@@ -1,0 +1,103 @@
+# WebSocket message schema
+
+Resolves the "WebSocket message schema" open item in `Initial-Plan.md`.
+
+**Authority:** `backend/cause/schema.py` (Pydantic).
+**Mirror:** `frontend/src/types.ts`.
+These two change together; bump `SCHEMA_VERSION` on any breaking change.
+
+Design rationale is in `docs/decisions/0002-fastapi-websocket-full-frame.md`.
+
+---
+
+## Shape
+
+One envelope in each direction, discriminated on `type`:
+
+- Server → client: `init` (once per connection), `state` (per broadcast tick), `ack`
+- Client → server: `cmd`
+
+**Acks and state frames interleave.** A state broadcast can land between a command
+and its ack, so clients must route on `type` and never assume arrival order. This
+is the single most likely thing to get wrong when writing a new client.
+
+**Coordinates.** Everything on the wire is `[lat, lon]`. The backend owns the
+cell↔lat/lon transform; the client never converts.
+
+---
+
+## `init` — once, on connect
+
+Carries the static payload so it is never repeated:
+
+| Field | Notes |
+|---|---|
+| `schema_version` | Reject the connection if it exceeds what the client knows |
+| `sim_id` | Run id, matches the metrics `run_id` |
+| `config` | Tick rate, grid dimensions + origin + `cell_size_deg`, safety thresholds |
+| `obstacles` | `[x, y]` cells, layer 0. ~1500 entries — the biggest payload in the protocol |
+| `base_stations` | Position, comms range in metres, charging slots |
+| `assets` | **Static** metadata: type, position, criticality, close-inspection flag |
+
+Safety thresholds are sent so the dashboard can draw the bid floor on battery bars
+rather than hardcoding a number that might drift from the backend.
+
+## `state` — every `broadcast_every` ticks (default: 5 Hz)
+
+Measured at **~8.7 KB**. Contains only what changes:
+
+- `drones` — position, state, battery, trust, heading, task, `path_rev`, `path`, ETA
+- `assets` — **mutable fields only**: `uncertainty`, `info_value`, `last_inspected_tick`
+- `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound
+- `no_fly_zones` — current zones as lat/lon polygons
+- `awards` — present only on ticks where the auction cleared; includes `components` and the runner-up
+- `metrics` — the live strip; same numbers the CSV logger writes
+- `events` — bounded ring buffer, drained each broadcast
+
+### Path caching
+
+`path` is the only field large enough to matter per tick, so it is sent **only when
+`path_rev` changes**. The server keeps a per-client `{drone_id: path_rev}` map; the
+client caches the last path it saw and reuses it when `path` is `null`.
+
+A client that ignores this will show trails flickering in and out.
+
+## `cmd` — client → server
+
+Every command carries a `cmd_id` and receives an `ack`. Commands are **validated on
+arrival** (immediate feedback) but **applied at the next tick boundary**, so a run
+stays reproducible from `(seed, command log)`.
+
+| Action | Payload |
+|---|---|
+| `select_region` | `bounds {sw, ne}`, `priority` 1–5, optional `min_coverage` |
+| `add_no_fly_zone` | `polygon` (≥3 points), `blocked_layers`, `label` |
+| `remove_no_fly_zone` | `id` |
+| `set_pause` | `paused` |
+| `step` | `ticks` 1–1000 (only meaningful while paused) |
+| `set_speed` | `multiplier` 0–20 |
+| `inject_stress` | optional `bounds` (omit for the whole map), `priority` |
+| `reset` | optional `seed`; rebuilds the world and re-sends `init` |
+
+`select_region` and `inject_stress` are the **same mechanism**: both raise asset
+uncertainty via `inject_information()` and let ordinary task generation respond next
+tick. There is no special-case manager path — which is the unified-information-source
+claim from `Initial-Plan.md` made real in code.
+
+### Zone id lifecycle
+
+`add_no_fly_zone` returns an id immediately, but the zone only enters the grid at the
+next tick. The id is therefore **reserved at queue time** so a `remove_no_fly_zone`
+issued in between still resolves. Ids come from a monotonic counter, not
+`len(no_fly_zones)`, so two zones queued in one tick cannot collide.
+
+## `ack`
+
+```json
+{"type":"ack","cmd_id":"c-18","ok":true,"result":{"cells":324},"error":null}
+{"type":"ack","cmd_id":"c-19","ok":false,"result":null,
+ "error":{"code":"invalid_payload","message":"polygon: List should have at least 3 items"}}
+```
+
+Error codes: `invalid_command`, `invalid_payload`, `unknown_action`, `not_found`,
+`empty_region`, `empty_polygon`. A rejected command never terminates the session.

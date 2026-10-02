@@ -1,0 +1,201 @@
+/**
+ * Mirror of backend/cause/schema.py.
+ *
+ * INVARIANT: this file and schema.py change together. If the backend bumps
+ * SCHEMA_VERSION, update SCHEMA_VERSION here and reconcile the shapes.
+ */
+
+export const SCHEMA_VERSION = 1;
+
+/** [latitude, longitude] — the backend owns the transform; never convert here. */
+export type LatLon = [number, number];
+
+export type DroneStateName =
+  | 'idle'
+  | 'moving'
+  | 'inspecting'
+  | 'returning'
+  | 'charging'
+  | 'grounded';
+
+export type TaskStatusName = 'open' | 'assigned' | 'in_progress' | 'done' | 'failed';
+
+export type Severity = 'info' | 'warning' | 'critical';
+
+// -- init ------------------------------------------------------------------
+
+export interface GridInfo {
+  width: number;
+  height: number;
+  layers: number;
+  origin: LatLon;
+  cell_size_deg: number;
+}
+
+export interface ConfigInfo {
+  tick_rate_hz: number;
+  broadcast_every: number;
+  n_drones: number;
+  grid: GridInfo;
+  min_battery_to_bid: number;
+  return_to_base_battery: number;
+  max_wind_speed: number;
+}
+
+export interface BaseStationInfo {
+  id: string;
+  pos: LatLon;
+  comms_range_m: number;
+  slots: number;
+}
+
+/** Static asset metadata. Mutable fields arrive per tick in AssetFrame. */
+export interface AssetInfo {
+  id: string;
+  type: string;
+  pos: LatLon;
+  criticality: number;
+  requires_close_inspection: boolean;
+}
+
+export interface InitFrame {
+  type: 'init';
+  schema_version: number;
+  sim_id: string;
+  config: ConfigInfo;
+  /** [x, y] grid cells, layer 0. The largest payload in the protocol. */
+  obstacles: [number, number][];
+  base_stations: BaseStationInfo[];
+  assets: AssetInfo[];
+}
+
+// -- state -----------------------------------------------------------------
+
+export interface DroneFrame {
+  id: string;
+  pos: LatLon;
+  layer: number;
+  state: DroneStateName;
+  battery: number;
+  trust: number;
+  speed: number;
+  heading: number;
+  task_id: string | null;
+  bundle: string[];
+  /** Cache key for `path`: null path + unchanged rev means "reuse what you have". */
+  path_rev: number;
+  path: LatLon[] | null;
+  eta_ticks: number | null;
+  flight_time_s: number;
+  tasks_completed: number;
+}
+
+export interface AssetFrame {
+  id: string;
+  uncertainty: number;
+  info_value: number;
+  last_inspected_tick: number | null;
+}
+
+export interface TaskFrame {
+  id: string;
+  asset_id: string;
+  pos: LatLon;
+  status: TaskStatusName;
+  assigned_drone_id: string | null;
+  info_value: number;
+  priority: number;
+  origin: string;
+  created_tick: number;
+}
+
+export interface NoFlyZoneFrame {
+  id: string;
+  polygon: LatLon[];
+  blocked_layers: number[];
+  label: string;
+}
+
+/** An auction result. `components` drives the bid-explainability panel. */
+export interface AwardFrame {
+  task_id: string;
+  drone_id: string;
+  value: number;
+  components: Record<string, number>;
+  runner_up_drone_id: string | null;
+  runner_up_value: number | null;
+}
+
+export interface MetricsFrame {
+  tasks_open: number;
+  tasks_assigned: number;
+  tasks_done: number;
+  tasks_failed: number;
+  completion_rate: number;
+  mean_uncertainty: number;
+  mean_battery: number;
+  min_battery: number;
+  drones_idle: number;
+  drones_grounded: number;
+  load_gini: number;
+  wind_speed: number;
+}
+
+export interface EventFrame {
+  tick: number;
+  kind: string;
+  text: string;
+  severity: Severity;
+}
+
+export interface StateFrame {
+  type: 'state';
+  tick: number;
+  sim_time_s: number;
+  paused: boolean;
+  drones: DroneFrame[];
+  assets: AssetFrame[];
+  tasks: TaskFrame[];
+  no_fly_zones: NoFlyZoneFrame[];
+  awards: AwardFrame[];
+  metrics: MetricsFrame;
+  events: EventFrame[];
+}
+
+// -- commands --------------------------------------------------------------
+
+export interface Bounds {
+  sw: LatLon;
+  ne: LatLon;
+}
+
+export type CommandAction =
+  | 'select_region'
+  | 'add_no_fly_zone'
+  | 'remove_no_fly_zone'
+  | 'set_pause'
+  | 'step'
+  | 'set_speed'
+  | 'inject_stress'
+  | 'reset';
+
+export interface Command {
+  type: 'cmd';
+  cmd_id: string;
+  action: CommandAction;
+  payload: Record<string, unknown>;
+}
+
+export interface Ack {
+  type: 'ack';
+  cmd_id: string;
+  ok: boolean;
+  result: Record<string, unknown> | null;
+  error: { code: string; message: string } | null;
+}
+
+/**
+ * Anything the server can send. Acks and state frames interleave, so always
+ * discriminate on `type` — never assume arrival order.
+ */
+export type ServerMessage = InitFrame | StateFrame | Ack;

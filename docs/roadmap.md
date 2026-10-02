@@ -12,8 +12,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 3 — server + live map |
-| **Last completed** | Step 2 — headless simulation at equilibrium (66 tests green) |
+| **Current step** | Step 4 — demo scenario tuning + interaction polish |
+| **Last completed** | Step 3 — full stack live: `/ws` + React/Leaflet dashboard (84 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -37,8 +37,8 @@ claims.
 |---|---|---|
 | 1 | `config`, `types`, `grid`, `planner`, `assets` + tests | **done** |
 | 2 | `drone`, `bidding/*`, `sim` tick loop, `weather`, `metrics` | **done** |
-| 3 | `server` + `/ws`, React + Vite + Leaflet, live map | in progress |
-| 4 | Manager interaction: region select, no-fly drawing, trails, stress inject | |
+| 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
+| 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
 | 7 | **RL bid policy** — gym env, PPO, evaluated vs. fixed formula | |
@@ -60,7 +60,7 @@ is additive rather than a refactor.
 | Space-time reservations | `ReservationTable.is_free()` | Step 6 |
 | 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Task bundles | `Drone.bundle` | Step 6 |
-| Bid explainability panel | `Bid.components`, already populated | Step 4 |
+| Bid explainability panel | `Bid.components` | **done in Step 3** |
 | Maintenance alerts | trust threshold + `EventKind.MAINTENANCE_ALERT` | Step 8 |
 | Two-tier coarse/fine grid knowledge | — | **likely Future Work** (ADR 0005) |
 

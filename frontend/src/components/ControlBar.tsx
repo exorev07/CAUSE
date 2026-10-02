@@ -1,0 +1,101 @@
+/** Simulation controls and map layer toggles. */
+
+import type { CommandAction, StateFrame } from '../types';
+
+export type DrawMode = 'none' | 'region' | 'nofly';
+
+interface Props {
+  state: StateFrame | null;
+  status: string;
+  send: (action: CommandAction, payload?: Record<string, unknown>) => string;
+  drawMode: DrawMode;
+  setDrawMode: (m: DrawMode) => void;
+  priority: number;
+  setPriority: (p: number) => void;
+  showTrails: boolean;
+  setShowTrails: (v: boolean) => void;
+  showPaths: boolean;
+  setShowPaths: (v: boolean) => void;
+  showObstacles: boolean;
+  setShowObstacles: (v: boolean) => void;
+  onReset: () => void;
+}
+
+export function ControlBar({
+  state, status, send, drawMode, setDrawMode, priority, setPriority,
+  showTrails, setShowTrails, showPaths, setShowPaths,
+  showObstacles, setShowObstacles, onReset,
+}: Props) {
+  const paused = state?.paused ?? false;
+
+  return (
+    <div className="controlbar">
+      <div className="brand">
+        CAUSE
+        <span className="muted small">auction-based UAV inspection</span>
+      </div>
+
+      <span className={`status status-${status}`}>{status}</span>
+
+      <div className="group">
+        <button onClick={() => send('set_pause', { paused: !paused })}>
+          {paused ? '▶ resume' : '⏸ pause'}
+        </button>
+        <button disabled={!paused} onClick={() => send('step', { ticks: 10 })}>
+          step 10
+        </button>
+      </div>
+
+      <div className="group">
+        <label className="muted small">speed</label>
+        {[1, 2, 4, 8].map((m) => (
+          <button key={m} onClick={() => send('set_speed', { multiplier: m })}>
+            {m}x
+          </button>
+        ))}
+      </div>
+
+      <div className="group">
+        <label className="muted small">priority</label>
+        <input
+          type="range" min={1} max={5} value={priority}
+          onChange={(e) => setPriority(Number(e.target.value))}
+        />
+        <span className="pill">{priority}</span>
+        <button
+          className={drawMode === 'region' ? 'active' : ''}
+          onClick={() => setDrawMode(drawMode === 'region' ? 'none' : 'region')}
+        >
+          select region
+        </button>
+        <button
+          className={drawMode === 'nofly' ? 'active' : ''}
+          onClick={() => setDrawMode(drawMode === 'nofly' ? 'none' : 'nofly')}
+        >
+          draw no-fly
+        </button>
+      </div>
+
+      <div className="group">
+        <button
+          className="danger"
+          onClick={() => send('inject_stress', { priority: 5 })}
+        >
+          ⚡ inject stress
+        </button>
+        <button onClick={onReset}>reset</button>
+      </div>
+
+      <span className="spacer" />
+
+      <div className="group toggles">
+        <label><input type="checkbox" checked={showTrails}
+          onChange={(e) => setShowTrails(e.target.checked)} /> trails</label>
+        <label><input type="checkbox" checked={showPaths}
+          onChange={(e) => setShowPaths(e.target.checked)} /> plans</label>
+        <label><input type="checkbox" checked={showObstacles}
+          onChange={(e) => setShowObstacles(e.target.checked)} /> buildings</label>
+      </div>
+    </div>
+  );
+}
