@@ -48,9 +48,12 @@ export function SimMap({
   showObstacles,
 }: Props) {
   const { origin, cell_size_deg, width, height } = init.config.grid;
-  const center: LatLon = [
-    origin[0] + (height * cell_size_deg) / 2,
-    origin[1] + (width * cell_size_deg) / 2,
+  // Fit the view to the grid's real extent. A hardcoded zoom leaves the
+  // simulation as a small island in the middle of a large empty map, because
+  // the right zoom depends on grid size and cell_size_deg, both configurable.
+  const gridBounds: [LatLon, LatLon] = [
+    [origin[0], origin[1]],
+    [origin[0] + height * cell_size_deg, origin[1] + width * cell_size_deg],
   ];
 
   const assetState = useMemo(() => {
@@ -97,15 +100,20 @@ export function SimMap({
 
   return (
     <MapContainer
-      center={center}
-      zoom={14}
+      bounds={gridBounds}
+      boundsOptions={{ padding: [24, 24] }}
       className="map"
       zoomControl={false}
       preferCanvas
     >
+      {/* Plain OSM tiles, darkened by a CSS filter (see .map .leaflet-tile-pane).
+          Verified keyless: CARTO and Stadia both reject keyless requests now and
+          serve an "API KEY REQUIRED" watermark instead of the map. Checking the
+          HTTP status is not enough -- CARTO returns 200 with the watermark. */}
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        maxZoom={19}
       />
 
       {drawMode !== 'none' && <RegionSelect mode={drawMode} onComplete={onRegion} />}

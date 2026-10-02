@@ -491,6 +491,13 @@ input[type='range'] {
   font: inherit;
 }
 
+/* OSM ships only a light theme and the keyless dark providers are gone, so
+   darken the tiles here instead. Applied to the tile pane alone, which leaves
+   drones, assets and routes at full saturation on top. */
+.map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(185deg) brightness(0.92) contrast(0.88) saturate(0.55);
+}
+
 .leaflet-tooltip {
   background: rgba(13, 21, 38, 0.96);
   border: 1px solid var(--border);

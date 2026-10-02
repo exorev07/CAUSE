@@ -18,10 +18,16 @@ export const STATE_COLORS: Record<DroneStateName, string> = {
  * demonstration of what drives task generation.
  */
 export function uncertaintyColor(u: number): string {
-  if (u < 0.25) return '#22d3ee';
-  if (u < 0.5) return '#4ade80';
-  if (u < 0.7) return '#facc15';
-  if (u < 0.85) return '#fb923c';
+  // Thresholds are deliberately compressed into the low range. The fleet holds
+  // mean uncertainty around 0.41 at equilibrium, so a ramp spread evenly over
+  // [0,1] renders almost every asset the same colour and the map looks static.
+  // Centring the ramp on the band the system actually occupies is what makes
+  // belief decay visible as motion.
+  if (u < 0.12) return '#0ea5e9';
+  if (u < 0.3) return '#22d3ee';
+  if (u < 0.45) return '#4ade80';
+  if (u < 0.6) return '#facc15';
+  if (u < 0.75) return '#fb923c';
   return '#ef4444';
 }
 
