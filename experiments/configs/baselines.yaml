@@ -1,0 +1,18 @@
+# The headline baseline comparison: does bidding on information value beat
+# bidding on proximity, and does either beat not coordinating at all?
+#
+# This is the table that goes in the paper's results section before any RL
+# work exists, which is the point -- a learned policy needs something to beat.
+#
+#   python experiments/run_experiment.py --config experiments/configs/baselines.yaml --jobs 4
+#   python experiments/analyze.py --runs data/runs/baselines
+#
+# ~20 min at --jobs 4 on a laptop. 20 seeds because the per-seed spread is
+# large: at 5 seeds the confidence intervals overlap for everything except
+# latency, which would make the table say nothing.
+
+name: baselines
+policies: [arbitrary, nearest, fixed]
+scenarios: [nominal, stress, sparse_fleet, low_battery]
+seeds: 20
+ticks: 4000

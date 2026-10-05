@@ -26,6 +26,7 @@ from . import assets as assets_mod
 from . import drone as drone_mod
 from . import tasks as tasks_mod
 from .bidding import auction
+from .bidding.arbitrary import ArbitraryBidPolicy
 from .bidding.fixed import FixedFormulaBidPolicy, NearestTaskBidPolicy
 from .bidding.policy import BidContext, BidPolicy, Observation, PeerSnapshot, TaskView
 from .bidding.safety import SafetyFloor
@@ -48,10 +49,27 @@ from .types import (
 )
 from .weather import WeatherModel
 
+# Baselines, weakest first. "arbitrary" is the no-coordination floor,
+# "nearest" strips the bid formula down to proximity, "fixed" is the tuned
+# hand-crafted formula the RL policy (Step 7) must beat. See docs/roadmap.md.
 POLICIES: dict[str, type] = {
-    "fixed": FixedFormulaBidPolicy,
+    "arbitrary": ArbitraryBidPolicy,
     "nearest": NearestTaskBidPolicy,
+    "fixed": FixedFormulaBidPolicy,
 }
+
+
+def build_policy(name: str, config: SimConfig) -> BidPolicy:
+    """Construct a policy by name.
+
+    One construction path shared by the CLI and the experiment harness, so a
+    policy that needs constructor arguments cannot be built correctly in one and
+    incorrectly in the other.
+    """
+    policy_cls = POLICIES[name]
+    if policy_cls is FixedFormulaBidPolicy:
+        return policy_cls(config.weights)
+    return policy_cls()
 
 
 def build_observation(state: SimState, drone: Drone, grid_revision: int) -> Observation:
@@ -533,10 +551,7 @@ def main() -> None:
     args = parser.parse_args()
 
     config = SimConfig(seed=args.seed)
-    policy_cls = POLICIES[args.policy]
-    policy = (
-        policy_cls(config.weights) if policy_cls is FixedFormulaBidPolicy else policy_cls()
-    )
+    policy = build_policy(args.policy, config)
 
     sim = Simulation(config, policy=policy, metrics=MetricsLogger(run_dir=args.out))
     sim.run(args.ticks)

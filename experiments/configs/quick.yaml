@@ -1,0 +1,10 @@
+# A fast smoke campaign: enough to confirm the pipeline end to end and see
+# whether a change moved the numbers, not enough to cite. ~1 min.
+#
+#   python experiments/run_experiment.py --config experiments/configs/quick.yaml
+
+name: quick
+policies: [nearest, fixed]
+scenarios: [nominal]
+seeds: 3
+ticks: 1500

@@ -17,6 +17,8 @@ experiments = [
     "pandas>=2.2",
     "matplotlib>=3.9",
     "pyyaml>=6.0",
+    # Welch's t-test and the t-distribution for confidence intervals in analyze.py.
+    "scipy>=1.14",
 ]
 # Installed at Step 7 (RL). torch is large - deliberately not a core dependency.
 rl = [

@@ -13,7 +13,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 | | |
 |---|---|
 | **Current step** | Step 4 — demo scenario tuning + interaction polish |
-| **Last completed** | Step 3 — full stack live: `/ws` + React/Leaflet dashboard (84 tests) |
+| **Last completed** | Step 5 — experiment harness + `analyze.py` (107 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -39,14 +39,19 @@ claims.
 | 2 | `drone`, `bidding/*`, `sim` tick loop, `weather`, `metrics` | **done** |
 | 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
-| 5 | Experiment harness + `analyze.py`; baseline results table | |
+| 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
 | 7 | **RL bid policy** — gym env, PPO, evaluated vs. fixed formula | |
 | 8 | **Trust-aware bidding** — EWMA, cross-validation, fault injection, alerts | |
 | 9 | Full experiment campaign + paper draft | |
 
 Step 5 deliberately precedes Step 7: having a real baseline results table before
-RL work starts is what de-risks the paper.
+RL work starts is what de-risks the paper. It was taken out of order ahead of
+Step 4 for that reason — Step 4 is demo polish, which does not block anything.
+
+**Step 5 landed with three baselines, not two** (ADR 0007): `arbitrary` is a
+no-coordination floor, so the table can separate "coordination helps" from
+"a good bid formula helps". See `docs/experiments.md` for how to run a campaign.
 
 ## Deferred items → the seam that supports them
 
