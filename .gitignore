@@ -44,3 +44,6 @@ CLAUDE.local.md
 .cursor/
 .aider*
 .plan.md
+
+# Local only
+Minor_templates/
