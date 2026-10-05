@@ -53,6 +53,23 @@ Step 4 for that reason — Step 4 is demo polish, which does not block anything.
 no-coordination floor, so the table can separate "coordination helps" from
 "a good bid formula helps". See `docs/experiments.md` for how to run a campaign.
 
+### First campaign result (2026-10-05) — blocks Step 7
+
+240 runs in `data/runs/baselines/`; full write-up in `docs/paper/notes.md`.
+
+- **Coordination is worth ~55% of latency**, and under saturation it is worth
+  throughput: `arbitrary` completion collapses to 0.70 vs 0.98. Strong claim.
+- **`fixed` does not beat `nearest`** on any scenario. The battery term
+  contributes -0.003 against an info_value term of 0.35-1.0, so the formula
+  degenerates to approximately `-path_cost`, which *is* `nearest`.
+- **`low_battery` is not a valid scenario** — identical task metrics to
+  nominal, because min battery across the whole campaign was 65% against a
+  20% floor. Energy never binds.
+
+**This blocks Step 7.** Training an RL policy to beat a degenerate baseline
+proves nothing. Re-tune the battery term and build a scenario where energy
+actually binds *before* any PPO work starts.
+
 ## Deferred items → the seam that supports them
 
 Nothing here should be built early. Each already has a seam, so landing it later
