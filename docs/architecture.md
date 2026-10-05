@@ -47,7 +47,8 @@ conflict resolution are deliberately classical.
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
 | `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
 | `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
-| `bidding/fixed.py` | `FixedFormulaBidPolicy` — hand-crafted weights; permanent baseline. |
+| `bidding/fixed.py` | `FixedFormulaBidPolicy` (baseline #2) and `NearestTaskBidPolicy` (#1). |
+| `bidding/arbitrary.py` | `ArbitraryBidPolicy` — the no-coordination floor (#0). ADR 0007. |
 | `bidding/safety.py` | `SafetyFloor` — hard, non-overridable no-bid predicates. |
 | `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. |
 | `drone.py` | State machine, battery model, movement along a path. |
@@ -55,6 +56,19 @@ conflict resolution are deliberately classical.
 | `metrics.py` | CSV logging. On from the first run, not bolted on later. |
 | `schema.py` | Pydantic models for every frame and command — the wire contract. |
 | `server.py` | FastAPI app, `/ws`, broadcast loop. |
+
+## Outside the package
+
+| Path | Responsibility |
+|---|---|
+| `experiments/run_experiment.py` | Campaign runner: `(policy, scenario, seed)` triples, parallel and resumable. Owns `SCENARIOS`. |
+| `experiments/analyze.py` | Runs → `results.csv`, markdown + LaTeX tables, Welch t-tests, figures. |
+| `experiments/configs/*.yaml` | Campaign definitions. `baselines.yaml` is the paper's table. |
+| `frontend/src/` | React + Vite + Leaflet dashboard. `types.ts` mirrors `schema.py`. |
+| `data/runs/` | Run output. **Gitignored** — regenerate from a config, never commit. |
+
+How to run a campaign and read its output: `docs/experiments.md`.
+Results and their interpretation: `docs/paper/notes.md`.
 
 ## The tick loop (`sim.py :: Simulation.tick()`)
 
@@ -93,6 +107,13 @@ Breaking any of these is a bug, not a style preference:
 5. **All randomness goes through `state.rng`** (or an explicitly passed
    `np.random.Generator`). No bare `random.*`, no implicit global seeding —
    reproducibility is a paper requirement.
+   **Except inside a `BidPolicy`, which must draw no randomness at all.** A
+   policy is required to be deterministic given a `BidContext`, and drawing
+   from `state.rng` at score time would advance the shared stream, putting each
+   policy in a *different world* at the same seed and invalidating every
+   cross-policy comparison. A policy needing arbitrary-looking values hashes
+   its inputs instead — `bidding/arbitrary.py`, ADR 0007. Python's built-in
+   `hash()` is salted per process and is equally unusable.
 6. **Bid `components` are always populated.** They are the explainability panel
    and the paper's interpretability section; keeping them is free.
 7. **The backend owns the coordinate transform.** The frontend never converts
