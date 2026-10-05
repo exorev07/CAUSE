@@ -1,5 +1,8 @@
 # CAUSE — Roadmap
 
+> For a quick "where am I and what's next", read `PROGRESS.md` at the repo
+> root first. This file is the durable phase plan; that one is scratch.
+
 The live plan. `Initial-Plan.md` is the frozen original design document; where the
 two disagree, **this file wins**.
 

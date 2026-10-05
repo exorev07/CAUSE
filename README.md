@@ -76,6 +76,7 @@ data/runs/          experiment output (gitignored; regenerate from a config)
 
 | | |
 |---|---|
+| `PROGRESS.md` | **start here** — current state, what's next, timeline. Temporary. |
 | `docs/architecture.md` | module map, tick loop, hard invariants, stub list |
 | `docs/roadmap.md` | phases, current status, deferred-item tracker |
 | `docs/experiments.md` | how to run a campaign and read its output |
