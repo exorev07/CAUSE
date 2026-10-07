@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 4 — demo scenario tuning + interaction polish |
+| **Current step** | Pre-Step 7 — choose the RL action space (test 2: repositioning) |
 | **Last completed** | Step 5 — experiment harness + `analyze.py` (107 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -69,9 +69,26 @@ no-coordination floor, so the table can separate "coordination helps" from
   nominal, because min battery across the whole campaign was 65% against a
   20% floor. Energy never binds.
 
-**This blocks Step 7.** Training an RL policy to beat a degenerate baseline
-proves nothing. Re-tune the battery term and build a scenario where energy
-actually binds *before* any PPO work starts.
+**This blocked Step 7.** Training an RL policy to beat a degenerate baseline
+proves nothing.
+
+### Unblocked (2026-10-07)
+
+300 runs in `data/runs/baselines_v2/`; Findings 5-9 in `docs/paper/notes.md`.
+
+- Fixed a recall loop in the safety floor (sortie-feasibility predicate) and
+  replaced `low_battery` with `energy_scarce`, where energy really binds.
+- Re-tuning the battery term did **not** separate `fixed` from `nearest`. The
+  cause was the environment: every auto task is born at info_value ~0.35, so
+  value carries no signal and route cost decides everything.
+- **Seeded anomalies (ADR 0008) separate them.** In the `anomaly` scenario
+  `fixed` answers anomalies 13-15% faster than `nearest` (p < 0.005) at a 2.5%
+  routine-latency cost. That trade-off is what Step 7 is measured on: a learned
+  policy should keep the anomaly speed without the routine cost.
+
+**Before PPO:** test 2 -- a hand-written idle-repositioning heuristic -- decides
+whether the RL action space is bid scoring alone or also covers what idle drones
+do. If even a heuristic beats `nearest` there, that is where the headroom is.
 
 ## Deferred items → the seam that supports them
 

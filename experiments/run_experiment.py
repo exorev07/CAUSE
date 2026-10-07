@@ -82,6 +82,14 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "drones.drain_move": 0.08,
         "drones.charge_rate": 0.3,
     },
+    # Does value-aware bidding pay off once tasks differ in urgency? `stress`
+    # plus seeded anomaly spikes (ADR 0008). Under spare capacity nearest
+    # reaches everything quickly anyway, so the saturated world is the test.
+    "anomaly": {
+        "assets.count": 110,
+        "assets.uncertainty_rate_max": 0.0040,
+        "anomalies.rate": 0.01,
+    },
 }
 
 

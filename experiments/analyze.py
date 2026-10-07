@@ -54,6 +54,10 @@ METRICS: dict[str, dict[str, Any]] = {
     "final_mean_uncertainty": {"label": "Final uncertainty", "higher_is_better": False,
                                "fmt": "{:.3f}"},
     "drones_grounded": {"label": "Drones grounded", "higher_is_better": False, "fmt": "{:.2f}"},
+    "mean_anomaly_response_ticks": {"label": "Anomaly response (ticks)",
+                                    "higher_is_better": False, "fmt": "{:.1f}"},
+    "weighted_anomaly_response_ticks": {"label": "Anomaly response, crit.-weighted",
+                                        "higher_is_better": False, "fmt": "{:.1f}"},
 }
 
 # Order conditions weakest-first so tables read as a progression.

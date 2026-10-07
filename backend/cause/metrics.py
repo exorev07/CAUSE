@@ -242,6 +242,9 @@ class MetricsLogger:
             t.assigned_tick - t.created_tick for t in done if t.assigned_tick is not None
         ]
         completed_counts = [float(d.tasks_completed) for d in state.drones.values()]
+        answered = [a for a in state.anomalies if a.resolved_tick is not None]
+        responses = np.array([a.resolved_tick - a.tick for a in answered], dtype=float)
+        weights = np.array([a.criticality for a in answered], dtype=float)
 
         return {
             "run_id": self.run_id,
@@ -260,6 +263,19 @@ class MetricsLogger:
             "total_energy": round(sum(d.energy_used for d in state.drones.values()), 4),
             "total_distance": round(sum(d.distance_travelled for d in state.drones.values()), 4),
             "load_gini": round(gini(completed_counts), 6),
+            # None, not 0, when no anomaly was answered: "instant" would be a lie.
+            "anomalies": len(state.anomalies),
+            "anomalies_unresolved": len(state.anomalies) - len(answered),
+            "mean_anomaly_response_ticks": (
+                round(float(responses.mean()), 3) if answered else None
+            ),
+            # Criticality-weighted: answering a spike on a substation fast should
+            # count for more than answering one on a lamp post.
+            "weighted_anomaly_response_ticks": (
+                round(float((responses * weights).sum() / weights.sum()), 3)
+                if answered and weights.sum() > 0
+                else None
+            ),
             "drones_grounded": sum(
                 1 for d in state.drones.values() if d.state == DroneState.GROUNDED
             ),

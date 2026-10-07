@@ -62,6 +62,7 @@ and the comment naming that question is the part that matters.
 | `stress` | 110 assets, faster decay | does a better bid matter more under saturation? |
 | `sparse_fleet` | 5 drones | graceful degradation with fewer bidders |
 | `energy_scarce` | drain 0.08, charge 0.3 | does energy pressure separate the policies? Drones really recharge mid-run. |
+| `anomaly` | `stress` + anomaly rate 0.01 | once tasks differ in urgency, does value-aware bidding answer anomalies faster? ADR 0008. |
 
 Adding one is three lines; a typo in an override raises `KeyError` rather than
 silently running the nominal case.

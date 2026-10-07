@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import anomalies as anomalies_mod
 from . import assets as assets_mod
 from . import drone as drone_mod
 from . import tasks as tasks_mod
@@ -271,6 +272,7 @@ class Simulation:
         self.state.weather = self.weather.step(self.state.tick)
         for asset in self.state.assets.values():
             assets_mod.grow_uncertainty(asset, dt)
+        anomalies_mod.spawn(self.state, self.rng, self.config.anomalies)
 
     def _apply_pending_commands(self) -> None:
         pending, self._pending = self._pending, []
@@ -460,6 +462,8 @@ class Simulation:
 
         asset = self.state.assets.get(task.asset_id)
         resolved = assets_mod.record_inspection(asset, self.state.tick) if asset else 0.0
+        if asset is not None:
+            anomalies_mod.resolve(self.state, asset.id, self.state.tick)
 
         task.status = TaskStatus.DONE
         task.completed_tick = self.state.tick

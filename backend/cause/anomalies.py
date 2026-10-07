@@ -1,0 +1,59 @@
+"""Seeded anomaly events: the source of heterogeneous task value.
+
+An anomaly is new information that one asset may be in trouble, so it enters
+through `assets.inject_information()` like a manager priority or sensor report,
+and ordinary task generation picks it up. There is no separate task path.
+
+Randomness comes from the simulation's shared generator during the environment
+step. Policies draw nothing (ADR 0007), so the anomaly sequence is identical for
+every policy at a given seed. At `rate == 0` nothing is drawn at all, which keeps
+runs without anomalies bit-identical to before this module existed (ADR 0008).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .assets import inject_information
+from .config import AnomalyConfig
+from .types import AnomalyRecord, Event, EventKind, SimState
+
+
+def spawn(
+    state: SimState, rng: np.random.Generator, config: AnomalyConfig
+) -> AnomalyRecord | None:
+    """Maybe raise one anomaly this tick. Returns it, or None."""
+    if config.rate <= 0.0 or not state.assets:
+        return None
+    if rng.random() >= config.rate:
+        return None
+
+    # Sorted so the choice depends on the seed, not on dict insertion history.
+    asset_ids = sorted(state.assets)
+    asset = state.assets[asset_ids[int(rng.integers(len(asset_ids)))]]
+    magnitude = float(rng.uniform(config.magnitude_min, config.magnitude_max))
+    inject_information(asset, magnitude)
+
+    record = AnomalyRecord(
+        asset_id=asset.id,
+        tick=state.tick,
+        magnitude=magnitude,
+        criticality=asset.criticality,
+    )
+    state.anomalies.append(record)
+    state.event_log.append(
+        Event(
+            tick=state.tick,
+            kind=EventKind.ANOMALY_DETECTED,
+            text=f"anomaly at {asset.id} (+{magnitude:.2f} uncertainty)",
+            severity="warning",
+        )
+    )
+    return record
+
+
+def resolve(state: SimState, asset_id: str, tick: int) -> None:
+    """An inspection of this asset answers every anomaly still open on it."""
+    for record in state.anomalies:
+        if record.asset_id == asset_id and record.resolved_tick is None:
+            record.resolved_tick = tick

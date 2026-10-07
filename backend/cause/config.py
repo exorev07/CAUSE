@@ -130,6 +130,21 @@ class WeatherConfig:
 
 
 @dataclass(frozen=True)
+class AnomalyConfig:
+    """Seeded uncertainty spikes: sensor alerts, storm damage, field reports.
+
+    They make task value heterogeneous. Without them every auto task is born at
+    `generation_threshold`, value carries no signal and no bid formula beats
+    nearest-task (docs/decisions/0008). Off by default so the nominal world, and
+    every run recorded in it, is unchanged.
+    """
+
+    rate: float = 0.0  # probability per tick of one anomaly
+    magnitude_min: float = 0.4  # uncertainty injected, sampled uniformly
+    magnitude_max: float = 0.9
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -152,6 +167,7 @@ class SimConfig:
     safety: SafetyConfig = field(default_factory=SafetyConfig)
     weights: BidWeights = field(default_factory=BidWeights)
     weather: WeatherConfig = field(default_factory=WeatherConfig)
+    anomalies: AnomalyConfig = field(default_factory=AnomalyConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

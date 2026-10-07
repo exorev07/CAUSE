@@ -55,6 +55,7 @@ class EventKind(StrEnum):
     DRONE_RETURNING = "drone_returning"
     WEATHER_HOLD = "weather_hold"
     STRESS_INJECTED = "stress_injected"
+    ANOMALY_DETECTED = "anomaly_detected"
     MAINTENANCE_ALERT = "maintenance_alert"  # Step 8 (trust)
 
 
@@ -209,6 +210,21 @@ class BaseStation:
     slots: int = 4
 
 
+@dataclass
+class AnomalyRecord:
+    """One anomaly and when the fleet answered it.
+
+    Kept so response time can be measured: mean task latency weights routine
+    and urgent work equally and cannot see whether the fleet prioritised.
+    """
+
+    asset_id: str
+    tick: int
+    magnitude: float
+    criticality: float
+    resolved_tick: int | None = None  # next completed inspection of the asset
+
+
 @dataclass(frozen=True)
 class Event:
     """Something worth telling the manager about. Streamed to the dashboard."""
@@ -256,3 +272,5 @@ class SimState:
     # the priority *level* has to survive until generation runs next tick.
     # Consumed and cleared when the task is created.
     pending_priority: dict[str, int] = field(default_factory=dict)
+
+    anomalies: list[AnomalyRecord] = field(default_factory=list)

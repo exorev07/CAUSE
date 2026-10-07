@@ -45,6 +45,7 @@ conflict resolution are deliberately classical.
 | `planner.py` | A* over the grid; returns real route cost for route-aware bidding. |
 | `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
+| `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
 | `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
 | `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
 | `bidding/fixed.py` | `FixedFormulaBidPolicy` (baseline #2) and `NearestTaskBidPolicy` (#1). |
@@ -74,9 +75,9 @@ Results and their interpretation: `docs/paper/notes.md`.
 
 Order matters and is deliberate:
 
-1. **Belief / environment** — apply queued commands, grow asset uncertainty, step weather
+1. **Belief / environment** — apply queued commands, step weather, grow asset uncertainty, spawn anomalies
 2. **Task generation** — info-value threshold crossings become tasks; expire stale ones
-3. **Auction** — safety floor → A* → `policy.score()` → `GreedyAuction.resolve()`
+3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`
 4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
 5. **Movement** — advance along path, update heading
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty
