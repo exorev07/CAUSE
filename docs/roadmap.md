@@ -15,17 +15,18 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Pre-Step 7 — choose the RL action space (test 2: repositioning) |
-| **Last completed** | Step 5 — experiment harness + `analyze.py` (107 tests) |
+| **Current step** | Step 7 — `IdlePolicy` seam, risk metric, energy-budget baseline (ADR 0009) |
+| **Last completed** | Pre-Step 7 analysis: baseline fixes, anomalies, RL action space (118 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
 ## Evaluated novelty claims
 
-Locked in ADR 0005. Two claims get experiments, ablations and dedicated paper
-sections:
+Locked in ADR 0005; claim #1 amended by ADR 0009. Two claims get experiments,
+ablations and dedicated paper sections:
 
-1. **RL bid policy** (Step 7)
+1. **Learned fleet-behaviour policy** (Step 7): primarily what idle drones do
+   (hold / anticipate / cover / recharge), secondarily bid weights. ADR 0009.
 2. **Trust-aware bidding for drone maintenance** (Step 8)
 
 Active-sensing info-value is implemented and described but not separately
@@ -44,7 +45,7 @@ claims.
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
-| 7 | **RL bid policy** — gym env, PPO, evaluated vs. fixed formula | |
+| 7 | **Learned policy** — `IdlePolicy` seam, energy-budget baseline, gym env, PPO (ADR 0009) | in progress |
 | 8 | **Trust-aware bidding** — EWMA, cross-validation, fault injection, alerts | |
 | 9 | Full experiment campaign + paper draft | |
 
@@ -86,9 +87,21 @@ proves nothing.
   routine-latency cost. That trade-off is what Step 7 is measured on: a learned
   policy should keep the anomaly speed without the routine cost.
 
-**Before PPO:** test 2 -- a hand-written idle-repositioning heuristic -- decides
-whether the RL action space is bid scoring alone or also covers what idle drones
-do. If even a heuristic beats `nearest` there, that is where the headroom is.
+### RL action space chosen (2026-10-08)
+
+Test 2 (Findings 10–11): repositioning idle drones cuts risk 2.4% with spare
+energy and costs 9.4% completion when energy is scarce, and no simple gate
+fixes it, because the battery is spent before stress is visible. **ADR 0009**
+makes idle behaviour the learned policy's primary action.
+
+Work order for Step 7:
+
+1. `IdlePolicy` seam with `HOLD` (default, preserves every existing result) and
+   `ANTICIPATE`; time-averaged risk exposure in `summarise()` + `analyze.py`.
+2. Energy-budget baseline: the strong hand rule RL must beat.
+3. Gym environment, randomised regimes per episode.
+4. PPO, overnight runs from the second half of October.
+5. Secondary, if time allows: learned bid weights on `anomaly`.
 
 ## Deferred items → the seam that supports them
 
@@ -97,6 +110,7 @@ is additive rather than a refactor.
 
 | Deferred | Seam | Target |
 |---|---|---|
+| Learned idle behaviour | `IdlePolicy` (to be added, ADR 0009) | Step 7 |
 | Trust scores | `Drone.trust`, live term in the bid formula | Step 8 |
 | Comms range / dropout | `build_observation()` filtering | Step 6 |
 | Space-time reservations | `ReservationTable.is_free()` | Step 6 |
