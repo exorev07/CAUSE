@@ -13,6 +13,6 @@
 
 name: baselines
 policies: [arbitrary, nearest, fixed]
-scenarios: [nominal, stress, sparse_fleet, low_battery]
+scenarios: [nominal, stress, sparse_fleet, energy_scarce]
 seeds: 20
 ticks: 4000

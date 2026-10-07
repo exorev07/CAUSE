@@ -74,11 +74,13 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "sparse_fleet": {
         "drones.count": 5,
     },
-    # Tighter energy budget. The battery term in the bid formula is doing real
-    # work here, which is where "nearest" should fall apart.
-    "low_battery": {
-        "drones.drain_move": 0.020,
-        "drones.charge_rate": 0.5,
+    # An energy budget that actually binds: drones hit the return threshold,
+    # recharge mid-run and come off the dock only when the sortie is feasible.
+    # Replaces `low_battery` (drain 0.020, charge 0.5), which never took a drone
+    # below 65% and so matched nominal to three decimals (docs/paper/notes.md).
+    "energy_scarce": {
+        "drones.drain_move": 0.08,
+        "drones.charge_rate": 0.3,
     },
 }
 

@@ -253,6 +253,27 @@ def test_fixed_policy_penalises_low_battery() -> None:
     assert policy.score(ctx_full)[0] > policy.score(ctx_low)[0]
 
 
+def test_fixed_battery_term_is_large_enough_to_swing_an_auction() -> None:
+    """Guards the inert-term regression: squared depletion gave ~-0.003 here.
+
+    Two drones, same task and route, one at 95% and one at 45%: the battery
+    difference must be comparable to a real route difference, not noise.
+    """
+    policy = FixedFormulaBidPolicy(BidWeights())
+    full = BidContext(make_obs(battery=95.0), make_view(), path_cost=40.0, path_length=40)
+    low = BidContext(make_obs(battery=45.0), make_view(), path_cost=40.0, path_length=40)
+    gap = policy.score(full)[1]["battery"] - policy.score(low)[1]["battery"]
+    assert gap > 0.1
+
+
+def test_fixed_battery_term_prices_the_sortie_not_just_current_charge() -> None:
+    policy = FixedFormulaBidPolicy(BidWeights())
+    obs = make_obs(battery=80.0)
+    cheap = BidContext(obs, make_view(), path_cost=10.0, path_length=10, sortie_energy=2.0)
+    costly = BidContext(obs, make_view(), path_cost=10.0, path_length=10, sortie_energy=30.0)
+    assert policy.score(cheap)[1]["battery"] > policy.score(costly)[1]["battery"]
+
+
 def test_fixed_policy_respects_manager_priority() -> None:
     policy = FixedFormulaBidPolicy(BidWeights())
     obs = make_obs()

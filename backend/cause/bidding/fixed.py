@@ -46,11 +46,15 @@ class FixedFormulaBidPolicy:
         # priced in rather than hidden behind straight-line distance.
         path_penalty = -w.path_cost * min(1.0, ctx.path_cost / _PATH_COST_SCALE)
 
-        # Battery headroom. Squared so the penalty stays mild while a drone is
-        # comfortable and climbs sharply as it nears the safety floor -- which it
-        # never crosses, because SafetyFloor already removed those candidates.
-        depletion = 1.0 - (obs.self_battery / 100.0)
-        battery_penalty = -w.battery * (depletion**2)
+        # Battery headroom *after* the sortie, linear. The original term squared
+        # current depletion, which assumed drones live near the floor; they do
+        # not, so it contributed ~-0.003 and the formula collapsed to `nearest`
+        # (docs/paper/notes.md, 2026-10-05). Pricing what is left once the trip
+        # is flown is what separates a full drone from one that would come back
+        # needing a recharge -- SafetyFloor has already removed any sortie that
+        # would end below the return threshold.
+        headroom = max(0.0, obs.self_battery - ctx.sortie_energy) / 100.0
+        battery_penalty = -w.battery * (1.0 - headroom)
 
         # TRUST SEAM (Step 8): trust is pinned at 1.0, so this term is currently
         # a constant. It is wired in now so enabling trust changes no call sites.
