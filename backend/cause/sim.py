@@ -149,7 +149,7 @@ class Simulation:
 
         self.reservations = ReservationTable()
         self.planner = PathPlanner(self.grid, self.reservations)
-        self.safety = SafetyFloor(self.config.safety)
+        self.safety = SafetyFloor(self.config.safety, self.config.drones)
         self.policy: BidPolicy = policy or FixedFormulaBidPolicy(self.config.weights)
         self.metrics = metrics or MetricsLogger()
 
@@ -320,12 +320,19 @@ class Simulation:
                 if path is None:
                     continue
 
+                # Second half of the floor, once the route is priced. Still
+                # before the policy, so the ordering guarantee is unchanged.
+                energy = self.safety.sortie_energy(path.cost, task.inspection_duration)
+                if not self.safety.check_sortie(drone.battery, energy).allowed:
+                    continue
+
                 ctx = BidContext(
                     observation=obs,
                     task=view,
                     path_cost=path.cost,
                     path_length=len(path.cells),
                     reachable=True,
+                    sortie_energy=energy,
                 )
                 value, components = self.policy.score(ctx)
                 if not np.isfinite(value):

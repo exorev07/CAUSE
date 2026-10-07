@@ -7,6 +7,8 @@ every number in the paper becomes unverifiable.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from cause.config import AssetConfig, SimConfig
 from cause.metrics import gini
@@ -116,6 +118,30 @@ def test_fleet_reaches_equilibrium_without_grounding() -> None:
     assert summary["completion_rate"] > 0.90
     assert summary["final_mean_uncertainty"] < 0.80  # not saturating
     assert summary["load_gini"] < 0.35  # work is reasonably shared
+
+
+def test_energy_bound_fleet_recharges_without_recall_churn() -> None:
+    """When energy binds, drones must cycle through the dock, not thrash at it.
+
+    Before the sortie floor, a drone docked at ~24% re-won work every tick and
+    was recalled every tick: thousands of recalls per run. Loose bound -- a
+    healthy run at this drain sees a few dozen.
+    """
+    config = SimConfig(seed=3)
+    config = replace(config, drones=replace(config.drones, drain_move=0.08, charge_rate=0.3))
+    sim = Simulation(config)
+    recalls = 0
+    previous = {d.id: d.state for d in sim.state.drones.values()}
+    for _ in range(4000):
+        sim.tick()
+        for drone in sim.state.drones.values():
+            if drone.state == DroneState.RETURNING and previous[drone.id] != DroneState.RETURNING:
+                recalls += 1
+            previous[drone.id] = drone.state
+
+    assert recalls > 0, "energy never bound -- the scenario tests nothing"
+    assert recalls < 200
+    assert all(d.state != DroneState.GROUNDED for d in sim.state.drones.values())
 
 
 def test_tasks_are_generated_from_uncertainty_not_events() -> None:

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..config import SafetyConfig
+from ..config import DroneConfig, SafetyConfig
 from .policy import Observation, TaskView
 
 
@@ -42,8 +42,18 @@ class FloorVerdict:
 class SafetyFloor:
     """Hard operational limits. Grows as new non-negotiable constraints appear."""
 
-    def __init__(self, config: SafetyConfig) -> None:
+    def __init__(self, config: SafetyConfig, drones: DroneConfig | None = None) -> None:
         self.config = config
+        self.drones = drones or DroneConfig()
+
+    def sortie_energy(self, path_cost: float, inspect_ticks: int) -> float:
+        """Battery a sortie will burn: fly the planned route, then inspect.
+
+        `path_cost` is A* cost in cells, which upper-bounds the distance actually
+        flown (detour penalties only inflate it), so the estimate errs safe.
+        """
+        flight_ticks = path_cost / self.drones.speed
+        return flight_ticks * self.drones.drain_move + inspect_ticks * self.drones.drain_inspect
 
     def check(self, obs: Observation, task: TaskView) -> FloorVerdict:
         """Evaluate every floor condition for this (drone, task) pair."""
@@ -57,6 +67,20 @@ class SafetyFloor:
         if obs.wind_speed > self.config.max_wind_speed:
             return FloorVerdict.refuse(f"wind>{self.config.max_wind_speed:.0f}")
 
+        return FloorVerdict.ok()
+
+    def check_sortie(self, battery: float, sortie_energy: float) -> FloorVerdict:
+        """Whether the drone can finish this sortie without being recalled mid-way.
+
+        The route-level half of the floor, evaluated once A* has priced the trip
+        and still before the policy. Without it the battery floor sits *below*
+        the return threshold: a drone docked at 24% passes `check()`, wins a
+        task, is recalled on the next tick and re-docks, forever. Requiring the
+        whole sortie to end above `return_to_base_battery` closes that gap and
+        means a forced return is only ever caused by something unplanned.
+        """
+        if battery - sortie_energy <= self.config.return_to_base_battery:
+            return FloorVerdict.refuse("sortie>battery")
         return FloorVerdict.ok()
 
     def allows(self, obs: Observation, task: TaskView) -> bool:

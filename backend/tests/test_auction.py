@@ -143,6 +143,27 @@ def test_floor_ignores_task_value_entirely() -> None:
     assert not floor.allows(make_obs(battery=5.0), make_view(info_value=1.0, priority=5))
 
 
+def test_sortie_floor_refuses_a_trip_that_would_end_below_return_threshold() -> None:
+    floor = SafetyFloor(SafetyConfig(return_to_base_battery=25.0))
+    assert floor.check_sortie(battery=40.0, sortie_energy=10.0).allowed
+    verdict = floor.check_sortie(battery=30.0, sortie_energy=10.0)
+    assert not verdict.allowed
+    assert "sortie" in verdict.reason
+
+
+def test_sortie_floor_closes_the_dock_recall_loop() -> None:
+    """A drone docked just under the return threshold must not be able to bid.
+
+    The battery floor (20%) sits below the return threshold (25%), so without the
+    sortie check a drone at 24% wins a task, is recalled the next tick, re-docks,
+    and repeats -- thousands of recalls a run once energy actually binds.
+    """
+    floor = SafetyFloor(SafetyConfig(min_battery_to_bid=20.0, return_to_base_battery=25.0))
+    assert floor.allows(make_obs(battery=24.0), make_view())
+    shortest = floor.sortie_energy(path_cost=1.0, inspect_ticks=1)
+    assert not floor.check_sortie(24.0, shortest).allowed
+
+
 def test_must_return_to_base_conditions() -> None:
     floor = SafetyFloor(SafetyConfig(return_to_base_battery=25.0, max_wind_speed=12.0))
     assert floor.must_return_to_base(80.0, 4.0) is None

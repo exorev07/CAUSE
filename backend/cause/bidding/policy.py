@@ -109,6 +109,10 @@ class BidContext:
     path_cost: float
     path_length: int
     reachable: bool = True
+    # Battery the sortie will burn (route + inspection), from the same estimate
+    # the safety floor used to admit it. Lets a policy price post-sortie
+    # headroom instead of the drone's current charge alone.
+    sortie_energy: float = 0.0
 
 
 @runtime_checkable
