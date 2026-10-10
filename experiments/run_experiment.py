@@ -43,7 +43,14 @@ sys.path.insert(0, str(_REPO_ROOT / "backend"))
 
 from cause.config import SimConfig  # noqa: E402
 from cause.metrics import MetricsLogger  # noqa: E402
-from cause.sim import POLICIES, Simulation, build_policy  # noqa: E402
+from cause.sim import (  # noqa: E402
+    IDLE_POLICIES,
+    POLICIES,
+    Simulation,
+    build_idle_policy,
+    build_policy,
+    split_policy_spec,
+)
 
 DEFAULT_OUT = _REPO_ROOT / "data" / "runs"
 
@@ -156,13 +163,20 @@ def execute(spec: RunSpec) -> dict[str, Any]:
     Module-level (not a closure) because ProcessPoolExecutor has to pickle it.
     """
     config = apply_overrides(SimConfig(seed=spec.seed), SCENARIOS[spec.scenario])
-    policy = build_policy(spec.policy, config)
+    bid_name, idle_name = split_policy_spec(spec.policy)
+    policy = build_policy(bid_name, config)
 
     started = time.perf_counter()
-    sim = Simulation(config, policy=policy, metrics=MetricsLogger(run_dir=spec.run_dir,
-                                                                 run_id=spec.run_id))
+    sim = Simulation(
+        config,
+        policy=policy,
+        metrics=MetricsLogger(run_dir=spec.run_dir, run_id=spec.run_id),
+        idle_policy=build_idle_policy(idle_name, config),
+    )
     sim.run(spec.ticks)
-    summary = sim.metrics.finalise(sim.state, config, policy.name)
+    # Reported under the spec ("nearest+anticipate"), so a hold run keeps the
+    # bare bid-policy name every earlier campaign used.
+    summary = sim.metrics.finalise(sim.state, config, spec.policy)
 
     # Tag with the experimental condition. `summarise()` records the policy and
     # seed but knows nothing about scenarios -- that is this layer's business.
@@ -209,9 +223,17 @@ def build_specs(
     ticks: int,
     out_root: Path,
 ) -> list[RunSpec]:
-    unknown_p = sorted(set(policies) - set(POLICIES))
+    unknown_p = []
+    for spec in policies:
+        try:
+            split_policy_spec(spec)
+        except KeyError:
+            unknown_p.append(spec)
     if unknown_p:
-        raise SystemExit(f"unknown policies: {unknown_p}. known: {sorted(POLICIES)}")
+        raise SystemExit(
+            f"unknown policies: {sorted(unknown_p)}. known: {sorted(POLICIES)}, "
+            f"optionally +idle with idle in {sorted(IDLE_POLICIES)}"
+        )
     unknown_s = sorted(set(scenarios) - set(SCENARIOS))
     if unknown_s:
         raise SystemExit(f"unknown scenarios: {unknown_s}. known: {sorted(SCENARIOS)}")
@@ -237,7 +259,8 @@ def main() -> None:
         description="Run a CAUSE experiment campaign headless.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            f"policies:  {', '.join(sorted(POLICIES))}\n"
+            f"policies:  {', '.join(sorted(POLICIES))}"
+            f"  (append +{'|+'.join(sorted(IDLE_POLICIES))} for idle behaviour)\n"
             f"scenarios: {', '.join(sorted(SCENARIOS))}"
         ),
     )

@@ -66,6 +66,9 @@ class SafetyConfig:
     min_battery_to_bid: float = 20.0
     return_to_base_battery: float = 25.0
     max_wind_speed: float = 12.0  # m/s; above this, no bids and forced return
+    # An idle drone may only reposition while its battery is this far above the
+    # return threshold. Waiting somewhere better must never cost a sortie.
+    reposition_margin: float = 15.0
 
 
 @dataclass(frozen=True)
@@ -145,6 +148,15 @@ class AnomalyConfig:
 
 
 @dataclass(frozen=True)
+class IdleConfig:
+    """When idle drones are asked what to do while they wait (ADR 0009)."""
+
+    # Every idle drone is asked on this cadence, and once more on the tick it
+    # becomes idle. 25 ticks is what the test 2 prototype used (Finding 10).
+    decision_every: int = 25
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -168,6 +180,7 @@ class SimConfig:
     weights: BidWeights = field(default_factory=BidWeights)
     weather: WeatherConfig = field(default_factory=WeatherConfig)
     anomalies: AnomalyConfig = field(default_factory=AnomalyConfig)
+    idle: IdleConfig = field(default_factory=IdleConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

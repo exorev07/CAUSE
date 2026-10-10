@@ -25,10 +25,19 @@ import numpy as np
 from . import anomalies as anomalies_mod
 from . import assets as assets_mod
 from . import drone as drone_mod
+from . import staging as staging_mod
 from . import tasks as tasks_mod
 from .bidding import auction
 from .bidding.arbitrary import ArbitraryBidPolicy
 from .bidding.fixed import FixedFormulaBidPolicy, NearestTaskBidPolicy
+from .bidding.idle import (
+    AnticipateIdlePolicy,
+    FleetEnergy,
+    HoldIdlePolicy,
+    IdleAction,
+    IdleContext,
+    IdlePolicy,
+)
 from .bidding.policy import BidContext, BidPolicy, Observation, PeerSnapshot, TaskView
 from .bidding.safety import SafetyFloor
 from .config import SimConfig
@@ -58,6 +67,41 @@ POLICIES: dict[str, type] = {
     "nearest": NearestTaskBidPolicy,
     "fixed": FixedFormulaBidPolicy,
 }
+
+
+# What idle drones do while they wait (ADR 0009). "hold" is the default and is
+# exactly the behaviour every pre-ADR-0009 result was recorded with.
+IDLE_POLICIES: dict[str, type] = {
+    "hold": HoldIdlePolicy,
+    "anticipate": AnticipateIdlePolicy,
+}
+
+# Window over which the fleet's drain rate is measured for idle decisions.
+DRAIN_WINDOW_TICKS = 100
+
+
+def split_policy_spec(spec: str) -> tuple[str, str]:
+    """"nearest+anticipate" -> ("nearest", "anticipate"); a bare name holds.
+
+    One string per condition keeps campaign files, run ids and the analysis
+    table unchanged for every hold run, which is every run recorded so far.
+    """
+    bid, _, idle = spec.partition("+")
+    idle = idle or "hold"
+    if bid not in POLICIES:
+        raise KeyError(f"unknown bid policy {bid!r}; known: {sorted(POLICIES)}")
+    if idle not in IDLE_POLICIES:
+        raise KeyError(f"unknown idle policy {idle!r}; known: {sorted(IDLE_POLICIES)}")
+    return bid, idle
+
+
+def policy_label(bid: BidPolicy, idle: IdlePolicy) -> str:
+    """Inverse of `split_policy_spec`: the name a run is reported under."""
+    return bid.name if idle.name == "hold" else f"{bid.name}+{idle.name}"
+
+
+def build_idle_policy(name: str, config: SimConfig) -> IdlePolicy:
+    return IDLE_POLICIES[name]()
 
 
 def build_policy(name: str, config: SimConfig) -> BidPolicy:
@@ -141,6 +185,7 @@ class Simulation:
         config: SimConfig | None = None,
         policy: BidPolicy | None = None,
         metrics: MetricsLogger | None = None,
+        idle_policy: IdlePolicy | None = None,
     ) -> None:
         self.config = config or SimConfig()
         self.rng = np.random.default_rng(self.config.seed)
@@ -152,6 +197,7 @@ class Simulation:
         self.planner = PathPlanner(self.grid, self.reservations)
         self.safety = SafetyFloor(self.config.safety, self.config.drones)
         self.policy: BidPolicy = policy or FixedFormulaBidPolicy(self.config.weights)
+        self.idle_policy: IdlePolicy = idle_policy or HoldIdlePolicy()
         self.metrics = metrics or MetricsLogger()
 
         self.weather = WeatherModel(
@@ -177,6 +223,12 @@ class Simulation:
         # applied mid-tick -- that is what keeps a run replayable.
         self._pending: list = []
         self._awards_last_tick: list[Award] = []
+
+        # Idle-decision bookkeeping (ADR 0009). Derived from the run itself, so
+        # a run still reproduces from its seed.
+        self._idle_last_tick: set[str] = set()
+        self._last_recall_tick: int = 0
+        self._fleet_energy_history: deque[float] = deque(maxlen=DRAIN_WINDOW_TICKS + 1)
 
         # Live-dashboard bookkeeping, not simulation state.
         self.speed_multiplier: float = 1.0
@@ -261,6 +313,7 @@ class Simulation:
         self._step_task_generation()        # 2
         awards = self._step_auction()       # 3
         self._step_replan()                 # 4
+        self._step_idle()                   # 4b
         self._step_movement(dt)             # 5
         self._step_execution()              # 6
         self._step_battery(dt)              # 7
@@ -370,6 +423,7 @@ class Simulation:
         task.assigned_drone_id = drone.id
         task.assigned_tick = self.state.tick
 
+        drone.staging = None  # a repositioning drone drops it the moment it wins
         drone.current_task_id = task.id
         drone.bundle = [task.id]
         drone.state = DroneState.MOVING
@@ -379,7 +433,8 @@ class Simulation:
     def _step_replan(self) -> None:
         """Replan anyone whose map is stale -- the no-fly-zone response path."""
         for drone in self.state.drones.values():
-            if drone.state not in (DroneState.MOVING, DroneState.RETURNING):
+            repositioning = drone_mod.is_repositioning(drone)
+            if drone.state not in (DroneState.MOVING, DroneState.RETURNING) and not repositioning:
                 continue
             if drone.grid_rev_seen == self.grid.revision:
                 continue
@@ -390,6 +445,9 @@ class Simulation:
                 continue
 
             path = self.planner.plan(drone.cell, target)
+            if path is None and repositioning:
+                drone_mod.stop_reposition(drone)  # nothing to abandon; wait here
+                continue
             if path is None:
                 # Goal became unreachable: release the task for re-auction.
                 self._abandon(drone, "unreachable after map change")
@@ -399,6 +457,8 @@ class Simulation:
     def _target_cell(self, drone: Drone) -> tuple[int, int, int] | None:
         if drone.state == DroneState.RETURNING:
             return drone.home_base
+        if drone_mod.is_repositioning(drone):
+            return drone.staging
         if drone.current_task_id is None:
             return None
         task = self.state.tasks.get(drone.current_task_id)
@@ -423,9 +483,87 @@ class Simulation:
             )
         )
 
+    def _step_idle(self) -> None:
+        """Ask idle drones what to do while they wait (ADR 0009).
+
+        Same ordering as the auction: the safety check first, then the policy.
+        A drone too close to the return threshold, or out in severe weather,
+        holds and is never asked, so no policy can learn to spend that reserve.
+        """
+        drones = self.state.drones.values()
+        self._fleet_energy_history.append(sum(d.energy_used for d in drones))
+
+        idle = [d for d in drones if d.state == DroneState.IDLE and d.current_task_id is None]
+        idle_ids = {d.id for d in idle}
+        newly_idle = idle_ids - self._idle_last_tick
+        self._idle_last_tick = idle_ids
+
+        allowed: list[Drone] = []
+        for drone in idle:
+            if self.safety.may_reposition(drone.battery, state_wind(self.state)).allowed:
+                allowed.append(drone)
+            else:
+                drone_mod.stop_reposition(drone)
+
+        every = self.config.idle.decision_every
+        due = [d for d in allowed if self.state.tick % every == 0 or d.id in newly_idle]
+        if not due:
+            return
+
+        fleet = self._fleet_energy()
+        due_ids = {d.id for d in due}
+        # Staging cells already claimed by drones not deciding this tick.
+        taken = {d.staging for d in drones if d.staging is not None and d.id not in due_ids}
+        for drone in due:
+            ctx = IdleContext(
+                observation=build_observation(self.state, drone, self.grid.revision),
+                fleet=fleet,
+                repositioning=drone.staging is not None,
+            )
+            action = self.idle_policy.decide(ctx)
+            if action == IdleAction.ANTICIPATE:
+                self._anticipate(drone, taken)
+            else:
+                drone_mod.stop_reposition(drone)
+
+    def _anticipate(self, drone: Drone, taken: set[tuple[int, int, int]]) -> None:
+        asset = staging_mod.anticipate_target(self.state, drone, self.config, taken)
+        if asset is None:
+            drone_mod.stop_reposition(drone)
+            return
+        taken.add(asset.cell)
+        if staging_mod.already_there(drone, asset.cell):
+            drone_mod.stop_reposition(drone)
+            return
+        if drone.staging == asset.cell and drone.path_index < len(drone.path):
+            return  # already on its way; a replan would only churn path_rev
+        path = self.planner.plan(drone.cell, asset.cell)
+        if path is None:
+            drone_mod.stop_reposition(drone)
+            return
+        drone.grid_rev_seen = self.grid.revision
+        drone_mod.start_reposition(drone, asset.cell, path.cells)
+
+    def _fleet_energy(self) -> FleetEnergy:
+        drones = list(self.state.drones.values())
+        live = [d for d in drones if d.state != DroneState.GROUNDED]
+        history = self._fleet_energy_history
+        span = len(history) - 1
+        return FleetEnergy(
+            mean_battery=float(np.mean([d.battery for d in live])) if live else 0.0,
+            min_battery=min((d.battery for d in live), default=0.0),
+            charging=sum(
+                1 for d in drones if d.state in (DroneState.CHARGING, DroneState.RETURNING)
+            ),
+            ticks_since_recall=self.state.tick - self._last_recall_tick,
+            drain_per_tick=(history[-1] - history[0]) / span if span > 0 else 0.0,
+        )
+
     def _step_movement(self, dt: float) -> None:
         for drone in self.state.drones.values():
-            drone_mod.advance(drone, dt, self.config.drones)
+            arrived = drone_mod.advance(drone, dt, self.config.drones)
+            if arrived and drone_mod.is_repositioning(drone):
+                drone_mod.stop_reposition(drone)  # there: hold until the next decision
 
     def _step_execution(self) -> None:
         for drone in self.state.drones.values():
@@ -526,6 +664,8 @@ class Simulation:
                 task.assigned_drone_id = None
                 task.assigned_tick = None
 
+        if reason == "low_battery":
+            self._last_recall_tick = self.state.tick
         drone_mod.clear_task(drone)
         drone.state = DroneState.RETURNING
         path = self.planner.plan(drone.cell, drone.home_base)
@@ -558,15 +698,19 @@ def main() -> None:
     parser.add_argument("--ticks", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--policy", choices=sorted(POLICIES), default="fixed")
+    parser.add_argument("--idle", choices=sorted(IDLE_POLICIES), default="hold")
     parser.add_argument("--out", type=Path, default=None, help="write CSVs to this directory")
     args = parser.parse_args()
 
     config = SimConfig(seed=args.seed)
     policy = build_policy(args.policy, config)
+    idle_policy = build_idle_policy(args.idle, config)
 
-    sim = Simulation(config, policy=policy, metrics=MetricsLogger(run_dir=args.out))
+    sim = Simulation(
+        config, policy=policy, metrics=MetricsLogger(run_dir=args.out), idle_policy=idle_policy
+    )
     sim.run(args.ticks)
-    summary = sim.metrics.finalise(sim.state, config, policy.name)
+    summary = sim.metrics.finalise(sim.state, config, policy_label(policy, idle_policy))
 
     print(f"\n  CAUSE  |  policy={summary['policy']}  seed={summary['seed']}  "
           f"ticks={summary['ticks']}")

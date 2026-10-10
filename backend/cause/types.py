@@ -88,6 +88,11 @@ class Drone:
     path_rev: int = 0  # bumped on replan; lets the client cache paths
     grid_rev_seen: int = 0  # last grid revision this drone planned against
 
+    # Where an IDLE drone is repositioning to, chosen by the idle policy (ADR
+    # 0009). None = holding. The drone stays IDLE, and so biddable, throughout:
+    # repositioning is a way of waiting, never a commitment.
+    staging: Cell | None = None
+
     # COMMS SEAM (Step 6): unused until the range graph exists.
     comms_range: float = 60.0
 
@@ -95,6 +100,7 @@ class Drone:
     flight_time_s: float = 0.0
     tasks_completed: int = 0
     distance_travelled: float = 0.0
+    reposition_distance: float = 0.0  # the part of distance_travelled flown idle
     energy_used: float = 0.0
 
     inspect_ticks_left: int = 0

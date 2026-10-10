@@ -83,6 +83,20 @@ class SafetyFloor:
             return FloorVerdict.refuse("sortie>battery")
         return FloorVerdict.ok()
 
+    def may_reposition(self, battery: float, wind_speed: float) -> FloorVerdict:
+        """Whether an idle drone may fly somewhere to wait (ADR 0009).
+
+        Checked before the idle policy is asked, like `check()` before a bid.
+        The margin keeps repositioning from eating the battery a sortie needs:
+        waiting in a better spot is never worth being unable to take the task.
+        """
+        floor = self.config.return_to_base_battery + self.config.reposition_margin
+        if battery <= floor:
+            return FloorVerdict.refuse(f"battery<={floor:.0f}")
+        if wind_speed > self.config.max_wind_speed:
+            return FloorVerdict.refuse(f"wind>{self.config.max_wind_speed:.0f}")
+        return FloorVerdict.ok()
+
     def allows(self, obs: Observation, task: TaskView) -> bool:
         """Convenience predicate for the auction's hot loop."""
         return self.check(obs, task).allowed

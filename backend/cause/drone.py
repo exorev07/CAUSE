@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 
 from .config import DroneConfig
-from .types import Drone, DroneState
+from .types import Cell, Drone, DroneState
 
 
 def drain_rate(drone: Drone, config: DroneConfig) -> float:
@@ -31,7 +31,14 @@ def drain_rate(drone: Drone, config: DroneConfig) -> float:
         case DroneState.CHARGING | DroneState.GROUNDED:
             return 0.0
         case _:
-            return config.drain_idle
+            # A repositioning drone flies, so it pays to fly: anything less would
+            # make repositioning look cheaper than it is.
+            return config.drain_move if is_repositioning(drone) else config.drain_idle
+
+
+def is_repositioning(drone: Drone) -> bool:
+    """An idle drone flying to a staging cell. Still IDLE, still biddable."""
+    return drone.state == DroneState.IDLE and drone.staging is not None
 
 
 def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
@@ -41,7 +48,8 @@ def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
     stays on discrete cells. The drone walks toward the next waypoint at `speed`,
     consuming waypoints as it reaches them.
     """
-    if drone.state not in (DroneState.MOVING, DroneState.RETURNING):
+    repositioning = is_repositioning(drone)
+    if drone.state not in (DroneState.MOVING, DroneState.RETURNING) and not repositioning:
         return False
     if drone.path_index >= len(drone.path):
         return True
@@ -66,12 +74,16 @@ def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
             x, y, layer = tx, ty, tlayer
             remaining -= distance
             drone.distance_travelled += distance
+            if repositioning:
+                drone.reposition_distance += distance
             drone.path_index += 1
         else:
             step = remaining / distance
             x += dx * step
             y += dy * step
             drone.distance_travelled += remaining
+            if repositioning:
+                drone.reposition_distance += remaining
             remaining = 0.0
 
         drone.heading = (math.degrees(math.atan2(dx, -dy))) % 360.0
@@ -104,6 +116,7 @@ def apply_battery(drone: Drone, dt: float, config: DroneConfig) -> None:
         drone.path = []
         drone.path_index = 0
         drone.current_task_id = None
+        drone.staging = None
         drone.bundle.clear()
 
 
@@ -117,10 +130,27 @@ def assign_path(drone: Drone, path: list[tuple[int, int, int]]) -> None:
 def clear_task(drone: Drone) -> None:
     """Release the drone's current commitment without changing its state."""
     drone.current_task_id = None
+    drone.staging = None
     drone.bundle.clear()
     drone.path = []
     drone.path_index = 0
     drone.inspect_ticks_left = 0
+
+
+def start_reposition(drone: Drone, staging: Cell, path: list[Cell]) -> None:
+    """Send an idle drone toward a staging cell. It stays IDLE throughout."""
+    drone.staging = staging
+    assign_path(drone, path)
+
+
+def stop_reposition(drone: Drone) -> None:
+    """Hold where it is. A no-op for a drone that is not repositioning."""
+    if drone.staging is None:
+        return
+    drone.staging = None
+    drone.path = []
+    drone.path_index = 0
+    drone.path_rev += 1  # or the dashboard keeps drawing the abandoned route
 
 
 def begin_inspection(drone: Drone, duration: int) -> None:

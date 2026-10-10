@@ -28,6 +28,11 @@ from .types import DroneState, SimState, TaskStatus
 if TYPE_CHECKING:
     from .config import SimConfig
 
+# Ticks excluded from time-averaged metrics. Every run starts from random
+# initial uncertainty and a docked fleet; averaging over that transient would
+# measure the start-up, not the policy. Reporting only -- the run is unaffected.
+WARMUP_TICKS = 500
+
 TICK_FIELDS = (
     "tick",
     "tasks_open",
@@ -242,6 +247,7 @@ class MetricsLogger:
             t.assigned_tick - t.created_tick for t in done if t.assigned_tick is not None
         ]
         completed_counts = [float(d.tasks_completed) for d in state.drones.values()]
+        steady = self.rows[WARMUP_TICKS:]
         answered = [a for a in state.anomalies if a.resolved_tick is not None]
         responses = np.array([a.resolved_tick - a.tick for a in answered], dtype=float)
         weights = np.array([a.criticality for a in answered], dtype=float)
@@ -263,6 +269,19 @@ class MetricsLogger:
             "total_energy": round(sum(d.energy_used for d in state.drones.values()), 4),
             "total_distance": round(sum(d.distance_travelled for d in state.drones.values()), 4),
             "load_gini": round(gini(completed_counts), 6),
+            # Mean criticality x uncertainty over assets and steady-state ticks:
+            # how much the fleet does not know, weighted by what it costs not to
+            # know it. The primary metric for idle policies (ADR 0009), because a
+            # drone already parked at an asset makes that task's latency ~0 by
+            # construction and so flatters repositioning (Finding 10).
+            "mean_risk_exposure": (
+                round(float(np.mean([r["mean_info_value"] for r in steady])), 6)
+                if steady
+                else None
+            ),
+            "total_reposition_distance": round(
+                sum(d.reposition_distance for d in state.drones.values()), 4
+            ),
             # None, not 0, when no anomaly was answered: "instant" would be a lie.
             "anomalies": len(state.anomalies),
             "anomalies_unresolved": len(state.anomalies) - len(answered),

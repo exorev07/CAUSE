@@ -51,6 +51,8 @@ METRICS: dict[str, dict[str, Any]] = {
     "mean_wait_ticks": {"label": "Mean wait (ticks)", "higher_is_better": False, "fmt": "{:.2f}"},
     "total_energy": {"label": "Total energy", "higher_is_better": False, "fmt": "{:.1f}"},
     "load_gini": {"label": "Load Gini", "higher_is_better": False, "fmt": "{:.3f}"},
+    "mean_risk_exposure": {"label": "Risk exposure", "higher_is_better": False,
+                           "fmt": "{:.4f}"},
     "final_mean_uncertainty": {"label": "Final uncertainty", "higher_is_better": False,
                                "fmt": "{:.3f}"},
     "drones_grounded": {"label": "Drones grounded", "higher_is_better": False, "fmt": "{:.2f}"},
