@@ -1,6 +1,8 @@
 # 0009 — The learned policy decides idle behaviour, not only bid scores
 
-**Status:** accepted · **Date:** 2026-10-08 · **Amends:** ADR 0005, claim #1
+**Status:** amended by ADR 0010 (idle behaviour demoted to a secondary action) · **Date:** 2026-10-08 · **Amends:** ADR 0005, claim #1
+
+> **2026-10-10:** Findings 10–11 below were inflated by a stranding defect (Finding 12), and no harder world opened the gap (Finding 13). The seam this ADR specifies was built and is kept; its role as the headline claim is not. See ADR 0010.
 
 ## Context
 
