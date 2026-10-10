@@ -196,6 +196,11 @@ class Simulation:
         self.reservations = ReservationTable()
         self.planner = PathPlanner(self.grid, self.reservations)
         self.safety = SafetyFloor(self.config.safety, self.config.drones)
+        # Below this an idle drone cannot afford a typical sortie (half the map
+        # plus an inspection), so it docks instead of waiting. See _step_battery.
+        self.dock_battery = self.config.safety.return_to_base_battery + self.safety.sortie_energy(
+            self.config.grid.width / 2, self.config.tasks.inspection_duration
+        )
         self.policy: BidPolicy = policy or FixedFormulaBidPolicy(self.config.weights)
         self.idle_policy: IdlePolicy = idle_policy or HoldIdlePolicy()
         self.metrics = metrics or MetricsLogger()
@@ -637,6 +642,20 @@ class Simulation:
             reason = self.safety.must_return_to_base(drone.battery, state_wind(self.state))
             if reason is not None:
                 self._force_return(drone, reason)
+                continue
+
+            # The stranding fix. The sortie floor refuses any bid that would end
+            # below the return threshold, so a drone a few points above it can win
+            # nothing, yet is never low enough to be recalled: it sat idle in that
+            # dead band for 36% of its idle time in `energy_scarce`, draining at
+            # the idle rate. Docking it costs nothing it could have done
+            # (docs/paper/notes.md, Finding 12).
+            if (
+                drone.state == DroneState.IDLE
+                and drone.current_task_id is None
+                and drone.battery < self.dock_battery
+            ):
+                self._force_return(drone, "recharge")
 
     def _abandon_grounded(self, drone: Drone) -> None:
         task_id = drone.current_task_id
@@ -664,7 +683,7 @@ class Simulation:
                 task.assigned_drone_id = None
                 task.assigned_tick = None
 
-        if reason == "low_battery":
+        if reason in ("low_battery", "recharge"):
             self._last_recall_tick = self.state.tick
         drone_mod.clear_task(drone)
         drone.state = DroneState.RETURNING
@@ -678,7 +697,9 @@ class Simulation:
                 if reason == "severe_weather"
                 else EventKind.DRONE_RETURNING,
                 text=f"{drone.id} returning to base: {reason}",
-                severity="warning",
+                # Docking to recharge is routine; only an interrupted sortie or
+                # weather is worth a manager's attention.
+                severity="info" if reason == "recharge" else "warning",
             )
         )
 

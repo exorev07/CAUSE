@@ -144,6 +144,28 @@ def test_energy_bound_fleet_recharges_without_recall_churn() -> None:
     assert all(d.state != DroneState.GROUNDED for d in sim.state.drones.values())
 
 
+def test_no_idle_drone_is_stranded_below_a_sortie() -> None:
+    """A drone that cannot afford a typical sortie docks instead of waiting.
+
+    Without this, `energy_scarce` drones sat idle just above the return
+    threshold -- too low for the sortie floor to admit any bid, too high to be
+    recalled -- for a third of their idle time (Finding 12).
+    """
+    config = SimConfig(seed=3)
+    config = replace(config, drones=replace(config.drones, drain_move=0.08, charge_rate=0.3))
+    sim = Simulation(config)
+    assert sim.dock_battery > config.safety.return_to_base_battery
+    docked = 0
+    for _ in range(3000):
+        sim.tick()
+        for drone in sim.state.drones.values():
+            if drone.state == DroneState.IDLE and drone.current_task_id is None:
+                assert drone.battery >= sim.dock_battery
+        docked += sum(1 for e in sim.state.event_log if e.tick == sim.state.tick
+                      and e.text.endswith("recharge"))
+    assert docked > 0, "nobody needed to dock -- the scenario tests nothing"
+
+
 def test_tasks_are_generated_from_uncertainty_not_events() -> None:
     """Active-sensing: no manager input, yet work appears purely from belief decay."""
     sim = run(1500)

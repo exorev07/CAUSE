@@ -49,7 +49,7 @@ class FleetEnergy:
     mean_battery: float
     min_battery: float
     charging: int  # drones docked or flying home to dock
-    ticks_since_recall: int  # since a drone was last sent home on low battery
+    ticks_since_recall: int  # since a drone was last sent home to charge
     drain_per_tick: float  # fleet energy used per tick, recent window
 
 
