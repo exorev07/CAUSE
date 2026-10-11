@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 7 — headroom gate for the urgency trade-off (ADR 0010) |
-| **Last completed** | `IdlePolicy` seam, risk metric, stranding fix (133 tests) |
+| **Current step** | Step 7 — commitment campaign, then gym env + PPO (ADR 0011) |
+| **Last completed** | `CommitmentPolicy` seam: reserve, preemption, energy switch |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -25,9 +25,9 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 Locked in ADR 0005; claim #1 amended by ADRs 0009 and 0010. Two claims get
 experiments, ablations and dedicated paper sections:
 
-1. **Learned bidding policy for the urgency trade-off** (Step 7): answer
-   anomalies as fast as value-aware bidding without its routine cost,
-   adapting to load; idle behaviour as a secondary action. ADR 0010.
+1. **Commitment over scoring** (Step 7): an empirical result (commitment
+   decisions matter far more than bid scoring) plus a learned commitment
+   policy choosing reserve and preemption from load and energy. ADR 0011.
 2. **Trust-aware bidding for drone maintenance** (Step 8)
 
 Active-sensing info-value is implemented and described but not separately
@@ -46,7 +46,7 @@ claims.
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
-| 7 | **Learned policy** — headroom gate, then gym env + PPO (ADR 0010) | in progress |
+| 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
 | 8 | **Trust-aware bidding** — EWMA, cross-validation, fault injection, alerts | |
 | 9 | Full experiment campaign + paper draft | |
 
@@ -103,14 +103,23 @@ learned policy to the urgent-vs-routine bidding trade-off (Finding 9) and makes
 idle behaviour secondary. The `IdlePolicy` seam, `HOLD`/`ANTICIPATE` and the
 risk metric are built and kept.
 
+### Claim #1 re-scoped again (2026-10-11)
+
+The ADR 0010 gate found `urgency(1)`, a one-line rule, already solves the
+scoring trade-off (Finding 14). A ceiling test then found the headroom in
+*commitment*: preemption cuts anomaly response ~30% under load, and holding a
+drone in reserve helps ~10% when energy is scarce but hurts under load
+(Findings 15–17). **ADR 0011** makes a learned commitment policy claim #1.
+
 Work order for Step 7:
 
-1. ~~`IdlePolicy` seam, `HOLD`/`ANTICIPATE`, risk metric~~ (done, 2026-10-10).
-2. **Headroom gate:** `urgency(w)` hand rules vs `nearest`/`fixed` across
-   anomaly worlds. Outcomes and consequences fixed in advance in ADR 0010.
-3. If the gate passes: gym environment, randomised regimes per episode.
-4. PPO, overnight runs.
-5. Fallback decided by end of October if the gate fails.
+1. ~~`IdlePolicy` seam, `HOLD`/`ANTICIPATE`, risk metric~~ (2026-10-10).
+2. ~~Headroom gate and ceiling tests~~ (Findings 14–17, 2026-10-10/11).
+3. ~~`CommitmentPolicy` seam, `urgency` bidding, preempt / reserve / energy
+   switch baselines~~ (2026-10-11).
+4. **Citable commitment campaign** (`experiments/configs/commitment.yaml`).
+5. Gym environment over the commitment action, regimes randomised per episode.
+6. PPO, overnight runs. Fallback decided by mid-November (ADR 0011).
 
 ## Deferred items → the seam that supports them
 
@@ -119,7 +128,7 @@ is additive rather than a refactor.
 
 | Deferred | Seam | Target |
 |---|---|---|
-| Learned bid correction | `BidPolicy` (ADR 0010) | Step 7 |
+| Learned commitment policy | `CommitmentPolicy` (built, ADR 0011) | Step 7 |
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
 | Trust scores | `Drone.trust`, live term in the bid formula | Step 8 |
 | Comms range / dropout | `build_observation()` filtering | Step 6 |

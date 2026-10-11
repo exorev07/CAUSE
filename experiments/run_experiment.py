@@ -44,9 +44,11 @@ sys.path.insert(0, str(_REPO_ROOT / "backend"))
 from cause.config import SimConfig  # noqa: E402
 from cause.metrics import MetricsLogger  # noqa: E402
 from cause.sim import (  # noqa: E402
+    COMMITMENT_POLICIES,
     IDLE_POLICIES,
     POLICIES,
     Simulation,
+    build_commitment_policy,
     build_idle_policy,
     build_policy,
     split_policy_spec,
@@ -95,6 +97,21 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     "anomaly": {
         "assets.count": 110,
         "assets.uncertainty_rate_max": 0.0040,
+        "anomalies.rate": 0.01,
+    },
+    # The same anomaly stream in the other load regimes, so commitment policies
+    # (ADR 0011) are measured where each one should and should not pay: spare
+    # capacity, half the fleet, and a binding energy budget.
+    "anomaly_spare": {
+        "anomalies.rate": 0.01,
+    },
+    "anomaly_sparse": {
+        "drones.count": 5,
+        "anomalies.rate": 0.01,
+    },
+    "anomaly_scarce": {
+        "drones.drain_move": 0.08,
+        "drones.charge_rate": 0.3,
         "anomalies.rate": 0.01,
     },
 }
@@ -163,7 +180,7 @@ def execute(spec: RunSpec) -> dict[str, Any]:
     Module-level (not a closure) because ProcessPoolExecutor has to pickle it.
     """
     config = apply_overrides(SimConfig(seed=spec.seed), SCENARIOS[spec.scenario])
-    bid_name, idle_name = split_policy_spec(spec.policy)
+    bid_name, idle_name, commitment_name = split_policy_spec(spec.policy)
     policy = build_policy(bid_name, config)
 
     started = time.perf_counter()
@@ -172,6 +189,7 @@ def execute(spec: RunSpec) -> dict[str, Any]:
         policy=policy,
         metrics=MetricsLogger(run_dir=spec.run_dir, run_id=spec.run_id),
         idle_policy=build_idle_policy(idle_name, config),
+        commitment_policy=build_commitment_policy(commitment_name, config),
     )
     sim.run(spec.ticks)
     # Reported under the spec ("nearest+anticipate"), so a hold run keeps the
@@ -232,7 +250,8 @@ def build_specs(
     if unknown_p:
         raise SystemExit(
             f"unknown policies: {sorted(unknown_p)}. known: {sorted(POLICIES)}, "
-            f"optionally +idle with idle in {sorted(IDLE_POLICIES)}"
+            f"optionally +idle in {sorted(IDLE_POLICIES)} "
+            f"and/or +commitment in {sorted(COMMITMENT_POLICIES)}"
         )
     unknown_s = sorted(set(scenarios) - set(SCENARIOS))
     if unknown_s:

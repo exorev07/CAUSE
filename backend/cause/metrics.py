@@ -279,6 +279,7 @@ class MetricsLogger:
                 if steady
                 else None
             ),
+            "preemptions": state.preemptions,
             "total_reposition_distance": round(
                 sum(d.reposition_distance for d in state.drones.values()), 4
             ),

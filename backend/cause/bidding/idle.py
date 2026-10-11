@@ -51,6 +51,7 @@ class FleetEnergy:
     charging: int  # drones docked or flying home to dock
     ticks_since_recall: int  # since a drone was last sent home to charge
     drain_per_tick: float  # fleet energy used per tick, recent window
+    recharges_recent: int = 0  # drones sent home to charge, recent window
 
 
 @dataclass(frozen=True)

@@ -178,8 +178,8 @@ def test_the_fleet_energy_context_is_populated() -> None:
 
 
 def test_policy_specs_round_trip() -> None:
-    assert split_policy_spec("nearest") == ("nearest", "hold")
-    assert split_policy_spec("fixed+anticipate") == ("fixed", "anticipate")
+    assert split_policy_spec("nearest") == ("nearest", "hold", "none")
+    assert split_policy_spec("fixed+anticipate") == ("fixed", "anticipate", "none")
     config = SimConfig()
     assert policy_label(build_policy("nearest", config), HoldIdlePolicy()) == "nearest"
     assert (

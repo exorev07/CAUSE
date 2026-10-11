@@ -1,0 +1,21 @@
+# Commitment vs scoring (ADR 0011): does deciding *whether* to take or drop
+# routine work matter more than how bids are scored?
+#
+#   python experiments/run_experiment.py --config experiments/configs/commitment.yaml --jobs 8
+#   python experiments/analyze.py --runs data/runs/commitment --baseline urgency
+#
+# Scoring baselines (nearest, fixed, urgency) against commitment policies on
+# urgency bidding, in four load regimes that all carry the same anomaly stream.
+# ~25 min at --jobs 8.
+
+name: commitment
+policies:
+  - nearest
+  - fixed
+  - urgency
+  - urgency+preempt
+  - urgency+preempt_reserve
+  - urgency+energy_switch
+scenarios: [anomaly, anomaly_spare, anomaly_sparse, anomaly_scarce]
+seeds: 20
+ticks: 4000

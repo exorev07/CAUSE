@@ -52,6 +52,16 @@ def spawn(
     return record
 
 
+def is_open(state: SimState, asset_id: str) -> bool:
+    """Whether this asset has an anomaly alert nobody has answered yet.
+
+    This, not a value cut-off, is what makes a task urgent (ADR 0011): a routine
+    task that waits long enough also gains value, and treating it as urgent
+    made preemption churn.
+    """
+    return any(r.asset_id == asset_id and r.resolved_tick is None for r in state.anomalies)
+
+
 def resolve(state: SimState, asset_id: str, tick: int) -> None:
     """An inspection of this asset answers every anomaly still open on it."""
     for record in state.anomalies:

@@ -280,3 +280,6 @@ class SimState:
     pending_priority: dict[str, int] = field(default_factory=dict)
 
     anomalies: list[AnomalyRecord] = field(default_factory=list)
+
+    # Drones pulled off routine work for an urgent task (ADR 0011).
+    preemptions: int = 0

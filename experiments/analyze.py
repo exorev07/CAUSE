@@ -53,6 +53,7 @@ METRICS: dict[str, dict[str, Any]] = {
     "load_gini": {"label": "Load Gini", "higher_is_better": False, "fmt": "{:.3f}"},
     "mean_risk_exposure": {"label": "Risk exposure", "higher_is_better": False,
                            "fmt": "{:.4f}"},
+    "preemptions": {"label": "Preemptions", "higher_is_better": False, "fmt": "{:.1f}"},
     "final_mean_uncertainty": {"label": "Final uncertainty", "higher_is_better": False,
                                "fmt": "{:.3f}"},
     "drones_grounded": {"label": "Drones grounded", "higher_is_better": False, "fmt": "{:.2f}"},
@@ -63,12 +64,26 @@ METRICS: dict[str, dict[str, Any]] = {
 }
 
 # Order conditions weakest-first so tables read as a progression.
-POLICY_ORDER = ["arbitrary", "nearest", "fixed", "learned"]
+POLICY_ORDER = [
+    "arbitrary",
+    "nearest",
+    "fixed",
+    "urgency",
+    # Commitment policies on urgency bidding (ADR 0011).
+    "urgency+preempt",
+    "urgency+preempt_reserve",
+    "urgency+energy_switch",
+    "learned",
+]
 
 PALETTE = {
     "arbitrary": "#94a3b8",
     "nearest": "#38bdf8",
     "fixed": "#22c55e",
+    "urgency": "#0d9488",
+    "urgency+preempt": "#6366f1",
+    "urgency+preempt_reserve": "#a855f7",
+    "urgency+energy_switch": "#ec4899",
     "learned": "#f59e0b",
 }
 

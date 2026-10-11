@@ -157,6 +157,16 @@ class IdleConfig:
 
 
 @dataclass(frozen=True)
+class CommitmentConfig:
+    """When the fleet's commitment settings are re-decided (ADR 0011)."""
+
+    decision_every: int = 25
+    # Recharge trips are counted over this window: long enough to span a few
+    # charge cycles, short enough to notice a regime change within a run.
+    recharge_window: int = 500
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -181,6 +191,7 @@ class SimConfig:
     weather: WeatherConfig = field(default_factory=WeatherConfig)
     anomalies: AnomalyConfig = field(default_factory=AnomalyConfig)
     idle: IdleConfig = field(default_factory=IdleConfig)
+    commitment: CommitmentConfig = field(default_factory=CommitmentConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

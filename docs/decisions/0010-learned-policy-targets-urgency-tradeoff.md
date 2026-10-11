@@ -1,6 +1,6 @@
 # 0010 — The learned policy targets the urgency trade-off, gated on measured headroom
 
-**Status:** accepted · **Date:** 2026-10-10 · **Amends:** ADR 0009 (and so ADR 0005, claim #1)
+**Status:** amended by ADR 0011 (the gate found the headroom in commitment, not scoring) · **Date:** 2026-10-10 · **Amends:** ADR 0009 (and so ADR 0005, claim #1)
 
 ## Context
 

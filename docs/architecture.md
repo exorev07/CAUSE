@@ -48,13 +48,14 @@ conflict resolution are deliberately classical.
 | `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
 | `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
 | `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
-| `bidding/fixed.py` | `FixedFormulaBidPolicy` (baseline #2) and `NearestTaskBidPolicy` (#1). |
+| `bidding/fixed.py` | `FixedFormulaBidPolicy`, `NearestTaskBidPolicy`, and `UrgencyBidPolicy` (nearest + excess value; the scoring baseline for ADR 0011). |
 | `bidding/arbitrary.py` | `ArbitraryBidPolicy` — the no-coordination floor (#0). ADR 0007. |
 | `bidding/idle.py` | `IdleContext`, `IdlePolicy`, `HOLD`/`ANTICIPATE` — **the second RL seam** (idle behaviour). ADR 0009. |
 | `bidding/safety.py` | `SafetyFloor` — hard, non-overridable no-bid and no-reposition predicates. |
 | `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. |
 | `drone.py` | State machine, battery model, movement along a path. |
 | `staging.py` | Executes idle options: where an anticipating drone waits. |
+| `bidding/commitment.py` | `CommitmentPolicy` — reserve and preemption settings, **the third RL seam** (claim #1). ADR 0011. |
 | `sim.py` | Owns `SimState`; `tick()` is the ordered loop below. |
 | `metrics.py` | CSV logging. On from the first run, not bolted on later. |
 | `schema.py` | Pydantic models for every frame and command — the wire contract. |
@@ -79,7 +80,12 @@ Order matters and is deliberate:
 
 1. **Belief / environment** — apply queued commands, step weather, grow asset uncertainty, spawn anomalies
 2. **Task generation** — info-value threshold crossings become tasks; expire stale ones
+2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
+   settings from fleet-level signals (ADR 0011)
 3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`
+   (a routine award that would eat into the reserve is refused; urgent work never is)
+3b. **Preempt** — if on, an urgent task nobody idle took may pull the nearest drone off
+   routine work; sortie floor first, the routine task reopened
 4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
    (repositioning drones included)
 4b. **Idle** — reposition floor → `idle_policy.decide()` → the sim executes the option.
@@ -108,13 +114,15 @@ Breaking any of these is a bug, not a style preference:
 2. **`schema.py` and `frontend/src/types.ts` change together.** Bump
    `schema_version` on any breaking change.
 3. **Nothing bypasses `BidPolicy` to score a bid.** The auction depends only on
-   the Protocol. Likewise nothing moves an idle drone except via `IdlePolicy`.
+   the Protocol. Likewise nothing moves an idle drone except via `IdlePolicy`,
+   and nothing refuses or preempts work except via `CommitmentPolicy`.
 4. **The safety floor is checked before the policy, never after.** See above.
-   This holds for both seams: `may_reposition()` runs before `decide()`.
+   This holds for every seam: `may_reposition()` runs before an idle
+   decision, and `check_sortie()` before any preemption takes effect.
 5. **All randomness goes through `state.rng`** (or an explicitly passed
    `np.random.Generator`). No bare `random.*`, no implicit global seeding —
    reproducibility is a paper requirement.
-   **Except inside a `BidPolicy` or `IdlePolicy`, which must draw no randomness at all.** A
+   **Except inside a `BidPolicy`, `IdlePolicy` or `CommitmentPolicy`, which must draw no randomness at all.** A
    policy is required to be deterministic given a `BidContext`, and drawing
    from `state.rng` at score time would advance the shared stream, putting each
    policy in a *different world* at the same seed and invalidating every

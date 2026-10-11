@@ -70,6 +70,29 @@ class FixedFormulaBidPolicy:
         return float(sum(components.values())), components
 
 
+class UrgencyBidPolicy:
+    """Nearest-task, plus a bonus for value *above* the generation threshold.
+
+    Routine tasks are all born at the threshold, so for them this is exactly
+    `nearest`; only the excess an anomaly creates is priced. That one change
+    answers anomalies as fast as `fixed` without `fixed`'s routine-latency cost
+    (Finding 14), so it is the scoring baseline commitment policies build on.
+    """
+
+    name = "urgency"
+
+    def __init__(self, threshold: float, weight: float = 1.0) -> None:
+        self.threshold = threshold
+        self.weight = weight
+
+    def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
+        if not ctx.reachable:
+            return -np.inf, {"unreachable": 1.0}
+        path = -ctx.path_cost / _PATH_COST_SCALE
+        urgency = self.weight * max(0.0, ctx.task.info_value - self.threshold)
+        return float(path + urgency), {"path_cost": float(path), "urgency": float(urgency)}
+
+
 class NearestTaskBidPolicy:
     """**Baseline #1**: proximity only -- no information value, no battery sense.
 

@@ -1,6 +1,6 @@
 # 0005 — Evaluate two novelty claims: RL bid policy and trust-aware bidding
 
-**Status:** accepted, claim #1 amended by ADRs 0009 and 0010 · **Date:** 2026-10-02
+**Status:** accepted, claim #1 amended by ADRs 0009, 0010 and 0011 · **Date:** 2026-10-02
 
 ## Context
 
@@ -21,7 +21,9 @@ it yields five shallow ones and no defensible claim.
    (secondary), after per-bid scoring was shown to have a ceiling near
    nearest-task. Amended again 2026-10-10 by ADR 0010: a learned bidding
    policy for the urgent-vs-routine trade-off, gated on measured headroom;
-   idle behaviour secondary.*
+   idle behaviour secondary. Amended a third time 2026-10-11 by ADR 0011:
+   a learned commitment policy (reserve and preemption), after the gate and
+   ceiling tests found bid scoring exhausted.*
 2. **Trust-aware bidding** for *drone* maintenance — the gap the project's own
    literature search found unoccupied (existing work targets maintenance of the
    *inspected asset*, not the inspecting drone). Fault injection yields a clean
