@@ -51,6 +51,11 @@ class DroneConfig:
     drain_climb: float = 0.030
 
     charge_rate: float = 0.9  # per tick while docked
+    # A drone on the charger takes routine work only from this charge up; urgent
+    # work it may take whenever the sortie floor allows. Without it a docked
+    # drone re-bid after ~6 points of charge and flew home again almost at once:
+    # 115 recharge round trips per run in `anomaly_scarce` (Finding 19).
+    min_battery_to_leave_charger: float = 60.0
     comms_range_cells: float = 60.0  # unused until Step 6 (comms seam)
 
 

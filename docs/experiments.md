@@ -43,8 +43,8 @@ plus command log fully determines it.
 | Config | Runs | Question |
 |---|---|---|
 | `quick.yaml` | 6 | smoke test of the pipeline, not citable |
-| `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v3/` is the current one) |
-| `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Finding 18). Analyse with `--baseline urgency` |
+| `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v4/` is the current one) |
+| `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Findings 18, 20; `data/runs/commitment_v2/` is current). Analyse with `--baseline urgency` |
 
 ## Policies
 

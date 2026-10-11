@@ -166,6 +166,29 @@ def test_no_idle_drone_is_stranded_below_a_sortie() -> None:
     assert docked > 0, "nobody needed to dock -- the scenario tests nothing"
 
 
+def test_charging_drones_take_routine_work_only_once_topped_up() -> None:
+    """Otherwise a docked drone re-bids after a few points of charge and flies
+    home again almost at once: charging churn (Finding 19)."""
+    config = SimConfig(seed=3)
+    config = replace(config, drones=replace(config.drones, drain_move=0.08, charge_rate=0.3))
+    sim = Simulation(config)
+    floor = config.drones.min_battery_to_leave_charger
+    left_charger = 0
+    for _ in range(3000):
+        charging = {d.id: d.battery for d in sim.state.drones.values()
+                    if d.state == DroneState.CHARGING}
+        sim.tick()
+        for drone_id, battery in charging.items():
+            drone = sim.state.drones[drone_id]
+            if drone.current_task_id is None:
+                continue
+            task = sim.state.tasks[drone.current_task_id]
+            if task.assigned_tick == sim.state.tick:
+                left_charger += 1
+                assert battery >= floor or sim._is_urgent(task)
+    assert left_charger > 0, "no drone ever left the charger -- the test proves nothing"
+
+
 def test_tasks_are_generated_from_uncertainty_not_events() -> None:
     """Active-sensing: no manager input, yet work appears purely from belief decay."""
     sim = run(1500)

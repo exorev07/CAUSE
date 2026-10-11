@@ -412,9 +412,16 @@ class Simulation:
             return []
 
         bids: list[Bid] = []
+        leave_charger = self.config.drones.min_battery_to_leave_charger
         for drone in candidates:
             obs = build_observation(self.state, drone, self.grid.revision)
+            topping_up = drone.state == DroneState.CHARGING and drone.battery < leave_charger
             for task in open_tasks:
+                # Charging discipline: a drone still topping up bids on urgent
+                # work only. Operational, not a policy choice, so it sits here
+                # with the floor rather than behind any seam (Finding 19).
+                if topping_up and not self._is_urgent(task):
+                    continue
                 view = task_view(task)
 
                 # THE FLOOR, FIRST. The policy is never asked about a bid this
