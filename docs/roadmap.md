@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 7 — commitment campaign, then gym env + PPO (ADR 0011) |
-| **Last completed** | `CommitmentPolicy` seam: reserve, preemption, energy switch |
+| **Current step** | Step 7 — reserve mechanism, then gym env + time-boxed PPO (ADR 0011) |
+| **Last completed** | `CommitmentPolicy` seam + citable commitment campaign (Finding 18, 150 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -117,9 +117,13 @@ Work order for Step 7:
 2. ~~Headroom gate and ceiling tests~~ (Findings 14–17, 2026-10-10/11).
 3. ~~`CommitmentPolicy` seam, `urgency` bidding, preempt / reserve / energy
    switch baselines~~ (2026-10-11).
-4. **Citable commitment campaign** (`experiments/configs/commitment.yaml`).
+4. ~~Citable commitment campaign~~ (`data/runs/commitment/`, Finding 18): preemption
+   −31% / −27% anomaly response under load, reserve −14% when energy is scarce;
+   `energy_switch` leaves only ~3–5% for a learned policy.
+4b. Explain the reserve mechanism (fewer recharge cycles — why?).
 5. Gym environment over the commitment action, regimes randomised per episode.
-6. PPO, overnight runs. Fallback decided by mid-November (ADR 0011).
+6. PPO, overnight runs, time-boxed ~Oct 20–31: clearly beat `energy_switch` or
+   freeze as a matched result (ADR 0011's fallback).
 
 ## Deferred items → the seam that supports them
 

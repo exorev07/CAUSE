@@ -38,17 +38,46 @@ containing:
 `config.json` is what makes a run reproducible months later: seed plus config
 plus command log fully determines it.
 
+## Campaigns
+
+| Config | Runs | Question |
+|---|---|---|
+| `quick.yaml` | 6 | smoke test of the pipeline, not citable |
+| `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v3/` is the current one) |
+| `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Finding 18). Analyse with `--baseline urgency` |
+
 ## Policies
 
 Weakest first. The gap between consecutive rows is what each comparison
 measures — see `docs/decisions/0007`.
+
+A policy name has up to three parts joined by `+`: the **bid** policy, then
+optionally an **idle** policy (ADR 0009) and a **commitment** policy (ADR
+0011), in any order, e.g. `urgency+preempt` or `nearest+anticipate`. Omitted
+parts take their defaults (`hold`, `none`), so a bare name such as `nearest`
+means exactly what it meant in every earlier campaign.
+
+**Bid policies** — how a drone values a task:
 
 | Policy | Bids on |
 |---|---|
 | `arbitrary` | nothing — a stable hash. The no-coordination floor. |
 | `nearest` | proximity only |
 | `fixed` | info value, path cost, battery, priority, trust |
-| `learned` | *(Step 7)* — the same features, learned weights |
+| `urgency` | proximity + value above the generation threshold. The scoring ceiling (Finding 14). |
+
+**Idle policies** — what a drone with no task does: `hold` (default),
+`anticipate` (fly toward the asset expected to need inspection soonest).
+
+**Commitment policies** — whether to take or drop routine work:
+
+| Policy | Reserve | Preempt |
+|---|---|---|
+| `none` (default) | 0 | off |
+| `preempt` | 0 | on |
+| `preempt_reserve` | 1 | on |
+| `energy_switch` | 1 while recharge trips are frequent, else 0 | on |
+| `learned` | *(Step 7)* chosen from load and energy signals | |
 
 ## Scenarios
 
@@ -83,6 +112,11 @@ Into `data/runs/<name>/analysis/`:
 - `fig_latency_distribution.{png,pdf}` — per-task latency box plots
 - `fig_uncertainty.{png,pdf}` — fleet uncertainty over time, mean ± 1 sd
 
+Metrics worth knowing beyond latency and completion: `mean_risk_exposure`
+(criticality × uncertainty averaged over assets and steady-state ticks, after a
+500-tick warm-up), `weighted_anomaly_response_ticks` (time from an anomaly to the
+next inspection of its asset, weighted by criticality) and `preemptions`.
+
 **Every figure is generated, never hand-drawn.** Re-run the campaign, re-run
 `analyze.py`, and the numbers and plots update together.
 
@@ -96,6 +130,11 @@ Significance tests are **Welch's** t-test (unequal variances), because two
 policies have no reason to share a variance — a weak policy is usually also a
 more erratic one, and assuming equal variances inflates significance exactly
 where it is least deserved.
+
+The paper notes also report **paired** t-tests across seeds. Every policy sees
+the same world at a given seed (policies draw no randomness, ADR 0007), so
+pairing by seed is valid and removes world-to-world variance; it is the more
+sensitive test. Say which one a number comes from.
 
 **On seed count:** 3–5 seeds is a smoke test. The per-seed spread in this
 simulation is large enough that confidence intervals overlap for most metrics

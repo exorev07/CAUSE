@@ -1,7 +1,7 @@
 # CAUSE — Coordinated Auction-based UAVs for Structural Evaluation
 
 A simulated fleet of ~10 UAVs performing decentralized, auction-based inspection
-of aging infrastructure, with a reinforcement-learned bidding policy and a
+of aging infrastructure, with a learned fleet *commitment* policy and a
 manager-facing web dashboard.
 
 Semester 5 minor project.
@@ -9,15 +9,21 @@ Ekansh Arohi · Akshita Sondhi.
 
 ## The idea
 
-Each drone decides **what to bid** on an inspection task using a learned policy
-rather than a hand-tuned formula, trading off battery, route cost, how stale our
-knowledge of an asset has become, and its own reliability score. Task urgency is
+Drones bid for inspection tasks in a decentralized auction. Task urgency is
 driven by *information value* — criticality times belief uncertainty — so the
 fleet pursues what it does not know rather than only reacting to alarms.
 
-A hard safety floor sits structurally beneath the learned policy: the policy is
-never consulted for a bid that violates a safety constraint, so it cannot learn
-to override one.
+The project's main result so far is that **commitment matters far more than
+scoring**: how a drone values a task barely changes outcomes once a simple
+rule prices urgency, but *whether* it takes routine work, and whether it may
+drop routine work for an urgent alert, changes anomaly response by 10–30%
+(`docs/paper/notes.md`, Finding 18). The learned policy therefore decides the
+fleet's commitment settings — how many drones to hold in reserve, and whether
+preemption is on — from load and energy signals (ADR 0011).
+
+A hard safety floor sits structurally beneath every policy: a policy is never
+consulted about a bid, reposition or preemption that violates a safety
+constraint, so it cannot learn to override one.
 
 ## Quickstart
 
@@ -25,7 +31,7 @@ Requires Python 3.12+ and Node 20+.
 
 ```bash
 pip install -e ".[dev,experiments]"
-python -m pytest backend/tests -q      # 107 tests, ~3 min
+python -m pytest backend/tests -q      # 150 tests, ~10 min
 python -m ruff check backend/
 ```
 
@@ -45,21 +51,24 @@ cd frontend && npm install && npm run dev                        # :5173
 **An experiment campaign** (see `docs/experiments.md`):
 
 ```bash
-python experiments/run_experiment.py --config experiments/configs/baselines.yaml --jobs 4
-python experiments/analyze.py --runs data/runs/baselines
+python experiments/run_experiment.py --config experiments/configs/commitment.yaml --jobs 4
+python experiments/analyze.py --runs data/runs/commitment --baseline urgency
 ```
 
 ## Status
 
-Steps 1–3 and 5 of `docs/roadmap.md` are complete: the simulation reaches
-equilibrium, streams over `/ws`, and renders on a Leaflet map with live bid
-explainability. The experiment harness runs 3 baseline policies across 4
-scenarios and emits the comparison table, significance tests and figures.
+Steps 1–3 and 5 of `docs/roadmap.md` are complete, and Step 7 (the learned
+policy) is in progress: the simulation reaches equilibrium, streams over `/ws`,
+and renders on a Leaflet map with live bid explainability. The experiment
+harness runs campaigns across bid, idle and commitment policies and emits the
+comparison table, significance tests and figures.
 
-The first campaign (240 runs) found that the hand-tuned bid formula does **not**
-yet beat a nearest-task heuristic, because its battery term is too small to
-affect any auction. That is diagnosed and written up in `docs/paper/notes.md`,
-and fixing it precedes the RL work.
+Results so far (`docs/paper/notes.md`, Findings 1–18): no bid formula beats
+nearest-task while every task has the same value; once anomalies make value
+heterogeneous, a one-line urgency rule reaches the scoring ceiling; and
+commitment rules (preemption, a drone held in reserve) then cut anomaly response
+by a further 14–31%. Next: the gym environment and PPO over the commitment
+action, against an energy-aware hand rule.
 
 ## Layout
 
