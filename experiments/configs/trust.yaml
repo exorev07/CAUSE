@@ -1,0 +1,87 @@
+# Trust-aware bidding (ADR 0012, claim #2): with k faulty drones, how many
+# false clears does trust prevent, how fast are faulty drones flagged, how many
+# false alerts does it raise, and what does cross-checking cost?
+#
+#   python experiments/run_experiment.py --config experiments/configs/trust.yaml --jobs 8
+#
+# Scenario names are <world>_<condition>_f<k>:
+#   none   defects + faults, no cross-checks           (the harm)
+#   check  + 30% of inspections cross-checked          (verification alone)
+#   bids   + trust scores, used in bids, alerts raised  (trust-aware bidding)
+#   full   + alerted drones withdrawn for servicing     (the full system)
+# Worlds: anomaly (saturated) and anomaly_spare. Defects at 0.01/tick; faults
+# begin at seeded ticks 500-1500. Bidding is urgency+preempt, the best fixed
+# policy (Findings 18-21). ~40 min at --jobs 8.
+
+name: trust
+policies: [urgency+preempt]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  sat_none_f0: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0}}
+  sat_none_f1: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1}}
+  sat_none_f2: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2}}
+  sat_none_f3: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3}}
+  sat_check_f0: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3}}
+  sat_check_f1: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3}}
+  sat_check_f2: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3}}
+  sat_check_f3: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3}}
+  sat_bids_f0: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  sat_bids_f1: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  sat_bids_f2: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  sat_bids_f3: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  sat_full_f0: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full_f1: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full_f2: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full_f3: {base: anomaly, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_none_f0: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0}}
+  spare_none_f1: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1}}
+  spare_none_f2: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2}}
+  spare_none_f3: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3}}
+  spare_check_f0: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3}}
+  spare_check_f1: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3}}
+  spare_check_f2: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3}}
+  spare_check_f3: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3}}
+  spare_bids_f0: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  spare_bids_f1: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  spare_bids_f2: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  spare_bids_f3: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3, trust.update_trust: true}}
+  spare_full_f0: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full_f1: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full_f2: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full_f3: {base: anomaly_spare, overrides: {trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.3, trust.update_trust: true, trust.maintenance_pull: true}}
+
+scenarios:
+  - sat_none_f0
+  - sat_none_f1
+  - sat_none_f2
+  - sat_none_f3
+  - sat_check_f0
+  - sat_check_f1
+  - sat_check_f2
+  - sat_check_f3
+  - sat_bids_f0
+  - sat_bids_f1
+  - sat_bids_f2
+  - sat_bids_f3
+  - sat_full_f0
+  - sat_full_f1
+  - sat_full_f2
+  - sat_full_f3
+  - spare_none_f0
+  - spare_none_f1
+  - spare_none_f2
+  - spare_none_f3
+  - spare_check_f0
+  - spare_check_f1
+  - spare_check_f2
+  - spare_check_f3
+  - spare_bids_f0
+  - spare_bids_f1
+  - spare_bids_f2
+  - spare_bids_f3
+  - spare_full_f0
+  - spare_full_f1
+  - spare_full_f2
+  - spare_full_f3
