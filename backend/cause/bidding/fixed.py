@@ -81,16 +81,24 @@ class UrgencyBidPolicy:
 
     name = "urgency"
 
-    def __init__(self, threshold: float, weight: float = 1.0) -> None:
+    def __init__(self, threshold: float, weight: float = 1.0, trust_weight: float = 0.5) -> None:
         self.threshold = threshold
         self.weight = weight
+        self.trust_weight = trust_weight
 
     def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
         if not ctx.reachable:
             return -np.inf, {"unreachable": 1.0}
         path = -ctx.path_cost / _PATH_COST_SCALE
         urgency = self.weight * max(0.0, ctx.task.info_value - self.threshold)
-        return float(path + urgency), {"path_cost": float(path), "urgency": float(urgency)}
+        # A drone whose inspections keep being outvoted bids lower, so verified
+        # drones take the work (ADR 0012). Exactly 0 while trust is pinned at 1.
+        trust = self.trust_weight * (ctx.observation.self_trust - 1.0)
+        return float(path + urgency + trust), {
+            "path_cost": float(path),
+            "urgency": float(urgency),
+            "trust": float(trust),
+        }
 
 
 class NearestTaskBidPolicy:

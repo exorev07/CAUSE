@@ -27,6 +27,7 @@ from . import assets as assets_mod
 from . import drone as drone_mod
 from . import staging as staging_mod
 from . import tasks as tasks_mod
+from . import trust as trust_mod
 from .bidding import auction
 from .bidding.arbitrary import ArbitraryBidPolicy
 from .bidding.commitment import (
@@ -249,6 +250,13 @@ class Simulation:
         self.commitment: Commitment = NO_COMMITMENT
         self.metrics = metrics or MetricsLogger()
 
+        # Trust's own streams (ADR 0012). Who inspects what depends on the policy,
+        # so sensing draws must never touch self.rng. Creating a generator draws
+        # nothing, so these cost the main stream nothing when trust is off.
+        seed = self.config.seed
+        self.defect_rng = np.random.default_rng([seed, 7])
+        self.sense_rng = np.random.default_rng([seed, 11])
+
         self.weather = WeatherModel(
             self.config.weather,
             self.rng,
@@ -267,6 +275,8 @@ class Simulation:
             weather=WeatherState(wind_speed=self.config.weather.base_wind),
             event_log=deque(maxlen=self.config.event_log_size),
         )
+
+        self._schedule_faults()
 
         # Commands land here and are drained at step 1 of the next tick, never
         # applied mid-tick -- that is what keeps a run replayable.
@@ -289,6 +299,18 @@ class Simulation:
         self.reserved_zone_ids: set[str] = set()
 
     # -- setup ------------------------------------------------------------
+
+    def _schedule_faults(self) -> None:
+        """Pick which drones will fail and when, from a stream of their own."""
+        cfg = self.config.trust
+        if cfg.faulty_drones <= 0:
+            return
+        rng = np.random.default_rng([self.config.seed, 13])
+        ids = sorted(self.state.drones)
+        chosen = rng.choice(len(ids), size=min(cfg.faulty_drones, len(ids)), replace=False)
+        for index in sorted(int(i) for i in chosen):
+            onset = int(rng.integers(cfg.fault_onset_min, cfg.fault_onset_max + 1))
+            self.state.fault_onsets[ids[index]] = onset
 
     def _scatter_obstacles(self) -> None:
         """Place building blocks so A* has something to route around."""
@@ -378,6 +400,20 @@ class Simulation:
         for asset in self.state.assets.values():
             assets_mod.grow_uncertainty(asset, dt)
         anomalies_mod.spawn(self.state, self.rng, self.config.anomalies)
+        trust_mod.spawn_defect(self.state, self.defect_rng, self.config.trust)
+        self._step_drone_health()
+
+    def _step_drone_health(self) -> None:
+        """Faults begin; serviced drones come back healthy and trusted."""
+        tick = self.state.tick
+        for drone_id, onset in self.state.fault_onsets.items():
+            if onset == tick:
+                self.state.drones[drone_id].faulty_since = tick
+        for drone in self.state.drones.values():
+            if drone.in_service_until is not None and tick >= drone.in_service_until:
+                drone.in_service_until = None
+                drone.faulty_since = None
+                drone.trust = 1.0
 
     def _apply_pending_commands(self) -> None:
         pending, self._pending = self._pending, []
@@ -416,7 +452,11 @@ class Simulation:
         for drone in candidates:
             obs = build_observation(self.state, drone, self.grid.revision)
             topping_up = drone.state == DroneState.CHARGING and drone.battery < leave_charger
+            if drone.in_service_until is not None:
+                continue  # withdrawn for servicing (ADR 0012)
             for task in open_tasks:
+                if drone.id in task.exclude_drones:
+                    continue  # a cross-check needs an independent inspector
                 # Charging discipline: a drone still topping up bids on urgent
                 # work only. Operational, not a policy choice, so it sits here
                 # with the floor rather than behind any seam (Finding 19).
@@ -730,6 +770,8 @@ class Simulation:
             return
 
         asset = self.state.assets.get(task.asset_id)
+        if asset is not None:
+            self._report_inspection(drone, task)
         resolved = assets_mod.record_inspection(asset, self.state.tick) if asset else 0.0
         if asset is not None:
             anomalies_mod.resolve(self.state, asset.id, self.state.tick)
@@ -750,6 +792,50 @@ class Simulation:
                 ),
             )
         )
+
+    def _report_inspection(self, drone: Drone, task: Task) -> None:
+        """Sense, then run the cross-check this inspection belongs to (ADR 0012)."""
+        cfg = self.config.trust
+        saw = trust_mod.inspect(self.state, drone, task.asset_id, self.sense_rng, cfg)
+        reports = self.state.crosschecks.get(task.asset_id)
+        if reports is None:
+            if not trust_mod.should_crosscheck(self.config.seed, task.id, cfg):
+                self._repair_if_found(task.asset_id)
+                return
+            reports = self.state.crosschecks[task.asset_id] = []
+        reports.append((drone.id, saw))
+
+        verdict = trust_mod.settle(reports)
+        if verdict is None:
+            self._request_verification(task.asset_id, [d for d, _ in reports])
+            return
+        del self.state.crosschecks[task.asset_id]
+        self._repair_if_found(task.asset_id)
+        if not cfg.update_trust:
+            return
+        for drone_id, agreed in verdict.items():
+            peer = self.state.drones[drone_id]
+            trust_mod.update_trust(peer, agreed, cfg)
+            if peer.trust < cfg.alert_threshold and peer.in_service_until is None:
+                trust_mod.raise_alert(self.state, peer)
+                if cfg.maintenance_pull:
+                    self._withdraw_for_service(peer)
+
+    def _repair_if_found(self, asset_id: str) -> None:
+        defect = trust_mod.open_defect(self.state, asset_id)
+        if defect is not None and defect.found_tick is not None:
+            defect.repaired = True
+
+    def _request_verification(self, asset_id: str, inspected_by: list[str]) -> None:
+        asset = self.state.assets[asset_id]
+        task = tasks_mod.create_task(self.state, asset, self.config.tasks, origin="verify")
+        task.exclude_drones = list(inspected_by)
+        self.state.verification_tasks += 1
+
+    def _withdraw_for_service(self, drone: Drone) -> None:
+        drone.in_service_until = self.state.tick + self.config.trust.service_ticks
+        if drone.state not in (DroneState.RETURNING, DroneState.CHARGING, DroneState.GROUNDED):
+            self._force_return(drone, "maintenance")
 
     def _step_battery(self, dt: float) -> None:
         for drone in self.state.drones.values():

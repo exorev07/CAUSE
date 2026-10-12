@@ -124,6 +124,12 @@ Into `data/runs/<name>/analysis/`:
 - `fig_latency_distribution.{png,pdf}` — per-task latency box plots
 - `fig_uncertainty.{png,pdf}` — fleet uncertainty over time, mean ± 1 sd
 
+**Trust conditions** (ADR 0012) are `TrustConfig` overrides, not policies:
+`trust.defect_rate`, `trust.faulty_drones`, `trust.crosscheck_share`,
+`trust.update_trust`, `trust.maintenance_pull`. Trust metrics: `false_clears`
+(primary), `mean_time_to_flag_ticks`, `faulty_flagged`, `false_alerts`,
+`weighted_defect_exposure_ticks` (secondary), `verification_tasks` (the cost).
+
 Metrics worth knowing beyond latency and completion: `mean_risk_exposure`
 (criticality × uncertainty averaged over assets and steady-state ticks, after a
 500-tick warm-up), `weighted_anomaly_response_ticks` (time from an anomaly to the

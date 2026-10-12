@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 8 design (ADR 0012, proposed); claim #1 framing pending the guide |
-| **Last completed** | Charging discipline + robustness campaign (Findings 19–21, 154 tests) |
+| **Current step** | Step 8 — trust campaign (ADR 0012); claim #1 framing pending the guide |
+| **Last completed** | Trust implemented: defects, cross-checks, EWMA, alerts, servicing (163 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -47,7 +47,7 @@ claims.
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
 | 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
-| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | design |
+| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | in progress |
 | 9 | Full experiment campaign + paper draft | |
 
 Step 5 deliberately precedes Step 7: having a real baseline results table before
@@ -139,13 +139,13 @@ is additive rather than a refactor.
 |---|---|---|
 | Learned commitment policy | `CommitmentPolicy` (built, ADR 0011) | Step 7 |
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
-| Trust scores | `Drone.trust`, live term in the bid formula (design: ADR 0012) | Step 8 |
+| Trust scores | `trust.py` (built, ADR 0012); `TrustConfig` off by default | Step 8 |
 | Comms range / dropout | `build_observation()` filtering | Step 6 |
 | Space-time reservations | `ReservationTable.is_free()` | Step 6 |
 | 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Task bundles | `Drone.bundle` | Step 6 |
 | Bid explainability panel | `Bid.components` | **done in Step 3** |
-| Maintenance alerts | trust threshold + `EventKind.MAINTENANCE_ALERT` | Step 8 |
+| Maintenance alerts | built (ADR 0012); dashboard badge still to do (frontend) | Step 8 |
 | Two-tier coarse/fine grid knowledge | — | **likely Future Work** (ADR 0005) |
 
 ## Paper deliverables tracked alongside code

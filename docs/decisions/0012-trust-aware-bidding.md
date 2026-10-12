@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** proposed; headroom gate run 2026-10-12 (Finding 22: missed on exposure, large on false clears), metric decision pending · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (see §7) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
@@ -106,6 +106,51 @@ only, against `no_trust`:
 
 The 0-faulty-drone case also measures what cross-checking costs a healthy
 fleet, the number a reviewer will ask for.
+
+### 7. Gate result and the metric change (2026-10-12)
+
+The gate (Finding 22) **missed on defect exposure**: an oracle that services
+faulty drones the instant they fail cuts criticality-weighted exposure only 9%
+and 15% with one and two faulty drones, against the 20% threshold above.
+Exposure is dominated by how often an asset is revisited at all (~370 ticks
+with no faulty drone), so a missed defect costs one extra revisit cycle and the
+signal is diluted.
+
+**False clears**, inspections that report a defective asset as fine, fall
+62–86% under the same oracle. They are the harm trust exists to prevent: the
+manager being told an asset is sound when it is not.
+
+**Decision (Ekansh, 2026-10-12):** the primary metrics become
+
+1. **false clears** (count, and per defect present),
+2. **time to flag** a faulty drone (alert tick − fault onset), and drones never
+   flagged,
+3. **false alerts** on healthy drones,
+
+with defect exposure reported as a secondary, downstream metric. This change
+was made *after* seeing the gate, and the paper must say so. The alternative,
+making defects escalate so exposure matters more, was rejected as tuning the
+world to the claim.
+
+The gate also showed **servicing beats exclusion**: withdrawing a faulty drone
+for servicing costs 2–6% latency, dropping it from the fleet 11–46%. The full
+condition therefore services drones rather than excluding them.
+
+### 8. Implementation notes
+
+- Trust is configured by `TrustConfig`, off by default (defect rate 0, no faulty
+  drones, no cross-checks), so every existing result is unchanged. Experiment
+  conditions are scenario overrides, not new policy registries: trust is a
+  mechanism of the fleet, not a choice a policy makes.
+- **Trust updates only on informative cross-checks.** When every report on a
+  checked asset says "clear", the fleet cannot tell a healthy drone from a
+  faulty one (faulty sensors miss defects; they do not invent them), so nobody's
+  score moves. Agreement on a found defect raises the reporters' scores; a
+  report outvoted by the majority lowers its drone's score.
+- Which inspections are cross-checked is a stable hash of the seed and task, not
+  a random draw, so the choice cannot perturb any stream.
+- A verification inspection is an ordinary task (origin `verify`) that the
+  drones which already inspected the asset may not take.
 
 ## Consequences
 

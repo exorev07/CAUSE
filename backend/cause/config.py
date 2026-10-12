@@ -172,6 +172,28 @@ class CommitmentConfig:
 
 
 @dataclass(frozen=True)
+class TrustConfig:
+    """Latent defects, faulty drones and cross-checked inspections (ADR 0012).
+
+    Everything is off by default, so every earlier result is unchanged. The
+    experiment conditions are combinations of these flags.
+    """
+
+    defect_rate: float = 0.0  # probability per tick of a new hidden defect
+    detect_healthy: float = 0.95
+    detect_faulty: float = 0.20  # a degraded sensor misses most defects
+    faulty_drones: int = 0
+    fault_onset_min: int = 500  # faults begin at a seeded tick in this range
+    fault_onset_max: int = 1500
+    crosscheck_share: float = 0.0  # inspections given an independent second opinion
+    update_trust: bool = False  # cross-checks move trust scores (and can alert)
+    ewma_alpha: float = 0.2
+    alert_threshold: float = 0.7
+    maintenance_pull: bool = False  # an alert withdraws the drone for servicing
+    service_ticks: int = 300
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -197,6 +219,7 @@ class SimConfig:
     anomalies: AnomalyConfig = field(default_factory=AnomalyConfig)
     idle: IdleConfig = field(default_factory=IdleConfig)
     commitment: CommitmentConfig = field(default_factory=CommitmentConfig)
+    trust: TrustConfig = field(default_factory=TrustConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

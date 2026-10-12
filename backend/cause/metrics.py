@@ -131,6 +131,47 @@ def tick_row(state: SimState, awards_this_tick: int) -> dict[str, Any]:
     }
 
 
+def trust_summary(state: SimState) -> dict[str, Any]:
+    """Defects, false clears and maintenance alerts (ADR 0012).
+
+    Primary: false clears, time to flag a faulty drone, false alerts. Defect
+    exposure is secondary; it is dominated by how often assets are revisited at
+    all (Finding 22). None, not 0, where there is nothing to measure.
+    """
+    defects = state.defects
+    exposure = np.array(
+        [(d.found_tick if d.found_tick is not None else state.tick) - d.tick for d in defects],
+        dtype=float,
+    )
+    weights = np.array([d.criticality for d in defects], dtype=float)
+    first_true_alert: dict[str, int] = {}
+    for alert in state.maintenance_alerts:
+        if alert.faulty:
+            first_true_alert.setdefault(alert.drone_id, alert.tick)
+    flag_times = [
+        first_true_alert[d] - onset
+        for d, onset in state.fault_onsets.items()
+        if d in first_true_alert
+    ]
+    began = [d for d, onset in state.fault_onsets.items() if onset <= state.tick]
+    return {
+        "defects": len(defects),
+        "defects_found": sum(1 for d in defects if d.found_tick is not None),
+        "false_clears": sum(d.false_clears for d in defects),
+        "weighted_defect_exposure_ticks": (
+            round(float((exposure * weights).sum() / weights.sum()), 3)
+            if defects and weights.sum() > 0
+            else None
+        ),
+        "maintenance_alerts": len(state.maintenance_alerts),
+        "false_alerts": sum(1 for a in state.maintenance_alerts if not a.faulty),
+        "faulty_drones": len(began),
+        "faulty_flagged": len(flag_times),
+        "mean_time_to_flag_ticks": round(float(np.mean(flag_times)), 3) if flag_times else None,
+        "verification_tasks": state.verification_tasks,
+    }
+
+
 class MetricsLogger:
     """Writes per-tick, per-task and per-drone CSVs plus a summary.
 
@@ -280,6 +321,7 @@ class MetricsLogger:
                 else None
             ),
             "preemptions": state.preemptions,
+            **trust_summary(state),
             "total_reposition_distance": round(
                 sum(d.reposition_distance for d in state.drones.values()), 4
             ),

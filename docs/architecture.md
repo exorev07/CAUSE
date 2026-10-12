@@ -46,6 +46,7 @@ conflict resolution are deliberately classical.
 | `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
 | `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
+| `trust.py` | Latent defects, fallible inspections, cross-check majority rule, EWMA trust, maintenance alerts. ADR 0012. |
 | `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
 | `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
 | `bidding/fixed.py` | `FixedFormulaBidPolicy`, `NearestTaskBidPolicy`, and `UrgencyBidPolicy` (nearest + excess value; the scoring baseline for ADR 0011). |
@@ -78,7 +79,8 @@ Results and their interpretation: `docs/paper/notes.md`.
 
 Order matters and is deliberate:
 
-1. **Belief / environment** — apply queued commands, step weather, grow asset uncertainty, spawn anomalies
+1. **Belief / environment** — apply queued commands, step weather, grow asset uncertainty, spawn anomalies;
+   spawn hidden defects, start scheduled drone faults, return serviced drones (ADR 0012)
 2. **Task generation** — info-value threshold crossings become tasks; expire stale ones
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011)
@@ -93,7 +95,10 @@ Order matters and is deliberate:
 4b. **Idle** — reposition floor → `idle_policy.decide()` → the sim executes the option.
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
 5. **Movement** — advance along path, update heading
-6. **Execution** — arrival → inspecting → completion resets asset uncertainty
+6. **Execution** — arrival → inspecting → completion resets asset uncertainty. With trust on, the
+   drone first *reports*: a faulty sensor may miss a defect (a false clear); a cross-checked
+   inspection requests an independent verification task, and a settled check moves trust
+   scores and can raise a maintenance alert or withdraw the drone for servicing
 7. **Battery & safety** — drain, forced return, grounding, recharge; an idle drone
    that cannot afford a half-map sortie docks rather than waiting (Finding 12)
 8. **Metrics** — one CSV row per tick
@@ -132,6 +137,11 @@ Breaking any of these is a bug, not a style preference:
    cross-policy comparison. A policy needing arbitrary-looking values hashes
    its inputs instead — `bidding/arbitrary.py`, ADR 0007. Python's built-in
    `hash()` is salted per process and is equally unusable.
+   **Trust has streams of its own** (`defect_rng`, `sense_rng`, a fault
+   schedule), each seeded from the run seed. Which drone inspects what depends
+   on the policy, so sensing draws must never touch the shared stream; the world
+   (assets, anomalies, defects, weather) stays identical across policies. Which
+   inspections are cross-checked is a stable hash, not a draw. ADR 0012.
 6. **Bid `components` are always populated.** They are the explainability panel
    and the paper's interpretability section; keeping them is free.
 7. **The backend owns the coordinate transform.** The frontend never converts
@@ -145,7 +155,6 @@ first.
 
 | Stub | Where | Lands in |
 |---|---|---|
-| Trust always `1.0` | `Drone.trust`, already a live term in the bid formula | Step 8 |
 | Comms unfiltered | `build_observation()` returns everything | Step 6 |
 | `ReservationTable.is_free()` always `True` | `grid.py` | Step 6 |
 | Altitude flat (`layers == 1`) | vertical-edge branch in `Grid.neighbors()` | Step 6 |

@@ -31,7 +31,7 @@ Requires Python 3.12+ and Node 20+.
 
 ```bash
 pip install -e ".[dev,experiments]"
-python -m pytest backend/tests -q      # 154 tests, ~10 min
+python -m pytest backend/tests -q      # 163 tests, ~12 min
 python -m ruff check backend/
 ```
 

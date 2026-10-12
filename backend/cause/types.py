@@ -59,7 +59,8 @@ class EventKind(StrEnum):
     MAINTENANCE_ALERT = "maintenance_alert"  # Step 8 (trust)
 
 
-TaskOrigin = Literal["auto", "manager", "stress"]
+# "verify": a second (or tie-breaking third) inspection for a cross-check (ADR 0012).
+TaskOrigin = Literal["auto", "manager", "stress", "verify"]
 
 
 @dataclass
@@ -72,9 +73,13 @@ class Drone:
     state: DroneState = DroneState.IDLE
     battery: float = 100.0
 
-    # TRUST SEAM (Step 8): fixed at 1.0 for now, but already a live term in the
-    # bid formula, so enabling trust changes no call sites.
+    # Reliability score from cross-checked inspections (ADR 0012). Stays at 1.0
+    # unless trust updates are enabled; a live term in the bid formulas.
     trust: float = 1.0
+    # Ground truth the fleet cannot see: when this drone's sensor degraded.
+    faulty_since: int | None = None
+    # Withdrawn for servicing until this tick (maintenance pull, ADR 0012).
+    in_service_until: int | None = None
 
     speed: float = 0.8
     heading: float = 0.0  # degrees, derived from movement; for the map icon
@@ -163,6 +168,9 @@ class Task:
     # TRUST SEAM (Step 8): mirrors the asset's requirement so a bidder sees it in
     # the broadcast without reaching into Asset.
     redundancy_required: int = 1
+    # Drones that already inspected the asset for this cross-check: a second
+    # opinion has to be independent (ADR 0012).
+    exclude_drones: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -231,6 +239,27 @@ class AnomalyRecord:
     resolved_tick: int | None = None  # next completed inspection of the asset
 
 
+@dataclass
+class DefectRecord:
+    """A hidden fault on an asset that only an inspection can find (ADR 0012)."""
+
+    asset_id: str
+    tick: int
+    criticality: float
+    found_tick: int | None = None  # first inspection that reported it
+    false_clears: int = 0  # inspections that missed it and reported "clear"
+    repaired: bool = False  # found, and any cross-check on it settled
+
+
+@dataclass
+class MaintenanceRecord:
+    """One maintenance alert, with the ground truth needed to score it."""
+
+    drone_id: str
+    tick: int
+    faulty: bool  # was the drone actually faulty when flagged?
+
+
 @dataclass(frozen=True)
 class Event:
     """Something worth telling the manager about. Streamed to the dashboard."""
@@ -283,3 +312,11 @@ class SimState:
 
     # Drones pulled off routine work for an urgent task (ADR 0011).
     preemptions: int = 0
+
+    # Trust (ADR 0012). Fault onsets are ground truth for scoring alerts.
+    defects: list[DefectRecord] = field(default_factory=list)
+    maintenance_alerts: list[MaintenanceRecord] = field(default_factory=list)
+    fault_onsets: dict[str, int] = field(default_factory=dict)
+    # asset_id -> [(drone_id, saw_defect)] for cross-checks still in progress.
+    crosschecks: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    verification_tasks: int = 0
