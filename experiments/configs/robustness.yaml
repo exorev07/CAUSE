@@ -1,0 +1,30 @@
+# Robustness of the core result (Finding 20): does preemption's gain over
+# scoring hold when the anomaly rate, spike size, fleet size or load change?
+#
+#   python experiments/run_experiment.py --config experiments/configs/robustness.yaml --jobs 8
+#   python experiments/analyze.py --runs data/runs/robustness --baseline urgency
+#
+# Every point is the `anomaly` scenario (saturated: 110 assets, fast decay,
+# anomaly rate 0.01, 10 drones) with ONE thing changed, so each row of the
+# result isolates one factor. The unperturbed `anomaly` point is in
+# data/runs/commitment_v2. ~30 min at --jobs 8.
+
+name: robustness
+policies: [nearest, urgency, urgency+preempt]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  # Anomaly rate: rarer and twice as frequent.
+  rate_005:   {base: anomaly, overrides: {anomalies.rate: 0.005}}
+  rate_02:    {base: anomaly, overrides: {anomalies.rate: 0.02}}
+  # Spike size: small spikes barely clear the threshold; large ones dominate.
+  spike_low:  {base: anomaly, overrides: {anomalies.magnitude_min: 0.2, anomalies.magnitude_max: 0.5}}
+  spike_high: {base: anomaly, overrides: {anomalies.magnitude_min: 0.6, anomalies.magnitude_max: 1.0}}
+  # Fleet size against the same world.
+  fleet_5:    {base: anomaly, overrides: {drones.count: 5}}
+  fleet_15:   {base: anomaly, overrides: {drones.count: 15}}
+  # Load: fewer assets, so the fleet is busy but not saturated.
+  load_80:    {base: anomaly, overrides: {assets.count: 80}}
+
+scenarios: [rate_005, rate_02, spike_low, spike_high, fleet_5, fleet_15, load_80]

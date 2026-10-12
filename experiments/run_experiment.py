@@ -164,6 +164,10 @@ class RunSpec:
     seed: int
     ticks: int
     out_root: Path
+    # Set for scenarios a campaign file defines itself (`define_scenarios`),
+    # which worker processes cannot look up in SCENARIOS. Carried as sorted
+    # pairs so the spec stays hashable and picklable.
+    overrides: tuple[tuple[str, Any], ...] | None = None
 
     @property
     def run_id(self) -> str:
@@ -179,7 +183,8 @@ def execute(spec: RunSpec) -> dict[str, Any]:
 
     Module-level (not a closure) because ProcessPoolExecutor has to pickle it.
     """
-    config = apply_overrides(SimConfig(seed=spec.seed), SCENARIOS[spec.scenario])
+    overrides = dict(spec.overrides) if spec.overrides is not None else SCENARIOS[spec.scenario]
+    config = apply_overrides(SimConfig(seed=spec.seed), overrides)
     bid_name, idle_name, commitment_name = split_policy_spec(spec.policy)
     policy = build_policy(bid_name, config)
 
@@ -234,12 +239,35 @@ def load_config_file(path: Path) -> dict[str, Any]:
     return json.loads(text)
 
 
+def define_scenarios(definitions: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Resolve a campaign file's own scenarios into flat override dicts.
+
+    Each entry is `name: {base: <scenario>, overrides: {...}}`. A sweep (anomaly
+    rate, fleet size, ...) is a set of small perturbations of one named scenario,
+    and naming each point in SCENARIOS would bury the questions those scenarios
+    exist to ask. A name may not shadow a built-in one: the same name must always
+    mean the same world.
+    """
+    resolved: dict[str, dict[str, Any]] = {}
+    for name, spec in (definitions or {}).items():
+        if name in SCENARIOS:
+            raise SystemExit(f"defined scenario {name!r} shadows a built-in scenario")
+        base = spec.get("base", "nominal")
+        if base not in SCENARIOS:
+            raise SystemExit(f"defined scenario {name!r}: unknown base {base!r}")
+        overrides = {**SCENARIOS[base], **(spec.get("overrides") or {})}
+        apply_overrides(SimConfig(), overrides)  # a typo fails now, not in a worker
+        resolved[name] = overrides
+    return resolved
+
+
 def build_specs(
     policies: list[str],
     scenarios: list[str],
     seeds: list[int],
     ticks: int,
     out_root: Path,
+    defined: dict[str, dict[str, Any]] | None = None,
 ) -> list[RunSpec]:
     unknown_p = []
     for spec in policies:
@@ -253,15 +281,24 @@ def build_specs(
             f"optionally +idle in {sorted(IDLE_POLICIES)} "
             f"and/or +commitment in {sorted(COMMITMENT_POLICIES)}"
         )
-    unknown_s = sorted(set(scenarios) - set(SCENARIOS))
+    defined = defined or {}
+    unknown_s = sorted(set(scenarios) - set(SCENARIOS) - set(defined))
     if unknown_s:
-        raise SystemExit(f"unknown scenarios: {unknown_s}. known: {sorted(SCENARIOS)}")
+        known = sorted(SCENARIOS) + sorted(defined)
+        raise SystemExit(f"unknown scenarios: {unknown_s}. known: {known}")
 
     # Scenario-major ordering so partial results are usable: an interrupted
     # campaign has every policy for the early scenarios rather than one policy
     # for all of them, and a complete scenario is already a comparison.
     return [
-        RunSpec(policy=p, scenario=sc, seed=sd, ticks=ticks, out_root=out_root)
+        RunSpec(
+            policy=p,
+            scenario=sc,
+            seed=sd,
+            ticks=ticks,
+            out_root=out_root,
+            overrides=tuple(sorted(defined[sc].items())) if sc in defined else None,
+        )
         for sc in scenarios
         for sd in seeds
         for p in policies
@@ -308,7 +345,8 @@ def main() -> None:
     seeds = list(range(1, n_seeds + 1))
 
     out_root = args.out or (DEFAULT_OUT / name)
-    specs = build_specs(policies, scenarios, seeds, ticks, out_root)
+    defined = define_scenarios(cfg.get("define_scenarios"))
+    specs = build_specs(policies, scenarios, seeds, ticks, out_root, defined)
 
     todo = specs if args.force else [s for s in specs if not is_complete(s)]
     skipped = len(specs) - len(todo)

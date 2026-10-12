@@ -30,6 +30,8 @@ from run_experiment import (  # noqa: E402
     RunSpec,
     apply_overrides,
     build_specs,
+    define_scenarios,
+    execute,
     is_complete,
 )
 
@@ -174,6 +176,35 @@ def test_build_specs_rejects_unknown_names() -> None:
         build_specs(["no_such_policy"], ["nominal"], [1], 10, Path("x"))
     with pytest.raises(SystemExit):
         build_specs(["fixed"], ["no_such_scenario"], [1], 10, Path("x"))
+
+
+def test_campaign_files_can_define_their_own_scenarios() -> None:
+    defined = define_scenarios(
+        {"anomaly_rate02": {"base": "anomaly", "overrides": {"anomalies.rate": 0.02}}}
+    )
+    # The base scenario's overrides are kept; the new one wins where they clash.
+    assert defined["anomaly_rate02"]["assets.count"] == 110
+    assert defined["anomaly_rate02"]["anomalies.rate"] == 0.02
+    specs = build_specs(["nearest"], ["anomaly_rate02"], [1], 10, Path("x"), defined)
+    assert dict(specs[0].overrides) == defined["anomaly_rate02"]
+
+
+def test_defined_scenarios_are_validated_up_front() -> None:
+    with pytest.raises(SystemExit):
+        define_scenarios({"nominal": {"overrides": {}}})  # shadows a built-in
+    with pytest.raises(SystemExit):
+        define_scenarios({"x": {"base": "no_such_base"}})
+    with pytest.raises(KeyError):
+        define_scenarios({"x": {"overrides": {"drones.cuont": 3}}})  # typo
+
+
+def test_a_defined_scenario_runs_with_its_overrides(tmp_path: Path) -> None:
+    defined = define_scenarios({"tiny_fleet": {"overrides": {"drones.count": 3}}})
+    spec = build_specs(["nearest"], ["tiny_fleet"], [1], 30, tmp_path, defined)[0]
+    summary = execute(spec)
+    config = json.loads((spec.run_dir / "config.json").read_text(encoding="utf-8"))
+    assert config["drones"]["count"] == 3
+    assert summary["scenario"] == "tiny_fleet"
 
 
 def test_is_complete_requires_a_finished_summary(tmp_path: Path) -> None:

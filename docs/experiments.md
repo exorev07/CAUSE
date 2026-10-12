@@ -45,6 +45,18 @@ plus command log fully determines it.
 | `quick.yaml` | 6 | smoke test of the pipeline, not citable |
 | `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v4/` is the current one) |
 | `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Findings 18, 20; `data/runs/commitment_v2/` is current). Analyse with `--baseline urgency` |
+| `robustness.yaml` | 420 | does preemption's gain hold as anomaly rate, spike size, fleet size and load change? (Finding 21) |
+
+A campaign file may define its own scenarios as one-factor perturbations of a
+built-in one, without adding them to `SCENARIOS`:
+
+```yaml
+define_scenarios:
+  rate_02: {base: anomaly, overrides: {anomalies.rate: 0.02}}
+```
+
+Names may not shadow a built-in scenario, and every override is validated before
+any run starts.
 
 ## Policies
 
