@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 8 — measured-reading trust: reporting decision, then build + campaign |
-| **Last completed** | Trust campaign (Finding 23, negative) + measured-reading gate (Finding 24) |
+| **Current step** | Step 8 — dashboard trust badge; claim #1 framing; Step 9 paper draft |
+| **Last completed** | Measured-reading trust built + campaign (Finding 25) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -47,7 +47,7 @@ claims.
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
 | 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
-| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | in progress |
+| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | campaign done (Finding 25); badge left |
 | 9 | Full experiment campaign + paper draft | |
 
 Step 5 deliberately precedes Step 7: having a real baseline results table before
@@ -126,7 +126,7 @@ Work order for Step 7:
    ~5% latency when energy is scarce, so the learnable headroom is ~3–5%.
 4c. ~~Robustness of the core result~~ (Finding 21): preemption −26–33% anomaly
    response under every factor tried.
-5. **On hold, pending the guide:** recommended option C — the study as claim
+5. **On hold, pending Ekansh's call:** recommended option C — the study as claim
    #1's core, PPO dropped or reduced to an optional check. If PPO goes ahead:
    gym environment over the commitment action, then time-boxed overnight runs.
 

@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24), reporting decision pending · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
