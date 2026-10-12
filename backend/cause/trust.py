@@ -6,6 +6,11 @@ misses it while still reporting the asset as inspected: a false clear. The fleet
 cannot see faults directly; it can only compare independent inspections of the
 same asset and notice that one drone keeps disagreeing with the others.
 
+Two sensing models (`TrustConfig.sensing`): "binary" yes/no defect reports
+(`inspect`, `settle`) and "reading", a measured condition value (`read`,
+`settle_readings`; ADR 0012 section 9). Binary is the default only so earlier
+runs reproduce; it cannot identify faulty drones (Finding 23).
+
 Randomness: defects and sensing outcomes come from their own generators, seeded
 from the run seed (`Simulation.defect_rng`, `sense_rng`). Which drone inspects
 what depends on the policy, so drawing these from the main stream would put each
@@ -79,6 +84,45 @@ def inspect(
     return False
 
 
+def defect_magnitude(seed: int, defect: DefectRecord) -> float:
+    """How severe a defect really is, in [0.3, 0.6].
+
+    A stable hash, not a draw, so it is fixed when the defect appears whatever
+    the policy does and costs the defect stream nothing.
+    """
+    return 0.3 + 0.3 * _stable_unit(str(seed), defect.asset_id, str(defect.tick))
+
+
+def read(
+    state: SimState,
+    drone: Drone,
+    asset_id: str,
+    rng: np.random.Generator,
+    config: TrustConfig,
+    seed: int,
+) -> float:
+    """The condition value this drone measures (0 = sound).
+
+    A healthy sensor reads the truth with small noise. A degraded one reads low
+    and noisy on *every* asset, so a cross-check exposes it whether or not a
+    defect is present -- the property yes/no reports lacked (Finding 23).
+    """
+    defect = open_defect(state, asset_id)
+    truth = defect_magnitude(seed, defect) if defect is not None else 0.0
+    if drone.faulty_since is not None:
+        reading = truth + config.reading_bias_faulty + rng.normal(0.0, config.reading_sd_faulty)
+    else:
+        reading = truth + rng.normal(0.0, config.reading_sd_healthy)
+    reading = float(reading)
+    if defect is not None:
+        if reading > config.report_above:
+            if defect.found_tick is None:
+                defect.found_tick = state.tick
+        else:
+            defect.false_clears += 1
+    return reading
+
+
 def should_crosscheck(seed: int, task_id: str, config: TrustConfig) -> bool:
     """Whether this inspection gets an independent second opinion."""
     return config.crosscheck_share > 0.0 and (
@@ -104,6 +148,27 @@ def settle(reports: list[tuple[str, bool]]) -> dict[str, bool] | None:
     if not majority and not any(seen):
         return {}
     return {drone_id: saw == majority for drone_id, saw in reports}
+
+
+def settle_readings(
+    reports: list[tuple[str, float]], config: TrustConfig
+) -> dict[str, bool] | None:
+    """Who agreed, by measured value, or None while undecided.
+
+    Two readings within `agree_within` settle it and both drones agreed; two
+    that differ need a third, and then each drone agreed if it lies within
+    `agree_within` of the median. Unlike yes/no reports, agreeing on "sound"
+    is informative: a degraded sensor rarely matches a healthy one either way.
+    """
+    values = [value for _, value in reports]
+    if len(values) < 2:
+        return None
+    if len(values) == 2:
+        if abs(values[0] - values[1]) <= config.agree_within:
+            return {drone_id: True for drone_id, _ in reports}
+        return None
+    median = float(np.median(values))
+    return {drone_id: abs(value - median) <= config.agree_within for drone_id, value in reports}
 
 
 def update_trust(drone: Drone, agreed: bool, config: TrustConfig) -> None:

@@ -192,6 +192,26 @@ The model changes after a failed campaign. That is disclosed, and kept honest
 the same way as claim #1: the thresholds above were written and committed
 before the check ran.
 
+### 10. Measured readings implemented; citable campaign (2026-10-12)
+
+The gate passed 4 of 5 thresholds and missed on cost: +12.3% routine latency
+against a 10% limit (Finding 24). **Decision (Ekansh): report it as a
+disclosed miss, not a pass**, and make the model citable.
+
+- `TrustConfig.sensing = "reading"` selects the §9 model (`trust.read`,
+  `trust.settle_readings`); the parameters are `TrustConfig` fields with the §9
+  values as defaults. Defect magnitude is a stable hash of (seed, asset, tick),
+  so it draws nothing. `"binary"` stays the default only so Finding 23
+  reproduces; an unknown value raises.
+- `experiments/configs/trust_readings.yaml`: at a 10% share, the ladder none →
+  cross-checks only → trust in bids → servicing separates what each layer buys;
+  the full system is swept at 3 / 5 / 10 / 20% to give the cost curve. Seeds
+  1–16 of the conditions the gate ran must reproduce its CSV exactly
+  (`data/runs/scratch_trust/bitcheck_readings.py`).
+- **The sweep is descriptive.** It does not re-grade the gate: if a lower share
+  comes in under 10%, the paper reports that alongside the miss at 10%, not in
+  place of it.
+
 ## Consequences
 
 - The trust seam is implemented in phase (Step 8); the "do not implement"

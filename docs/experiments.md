@@ -46,7 +46,8 @@ plus command log fully determines it.
 | `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v4/` is the current one) |
 | `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Findings 18, 20; `data/runs/commitment_v2/` is current). Analyse with `--baseline urgency` |
 | `robustness.yaml` | 420 | does preemption's gain hold as anomaly rate, spike size, fleet size and load change? (Finding 21) |
-| `trust.yaml` | 640 | trust conditions × 0–3 faulty drones, yes/no defect reports (Finding 23, negative). To be re-run once measured readings are in `trust.py` |
+| `trust.yaml` | 640 | trust conditions × 0–3 faulty drones, yes/no defect reports (Finding 23, negative) |
+| `trust_readings.yaml` | 1120 | measured readings (ADR 0012 §10): the 10% layer ladder plus a 3/5/10/20% cross-check sweep, 0–3 faulty drones |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:
@@ -126,7 +127,7 @@ Into `data/runs/<name>/analysis/`:
 - `fig_uncertainty.{png,pdf}` — fleet uncertainty over time, mean ± 1 sd
 
 **Trust conditions** (ADR 0012) are `TrustConfig` overrides, not policies:
-`trust.defect_rate`, `trust.faulty_drones`, `trust.crosscheck_share`,
+`trust.sensing` (`binary` or `reading`), `trust.defect_rate`, `trust.faulty_drones`, `trust.crosscheck_share`,
 `trust.update_trust`, `trust.maintenance_pull`. Trust metrics: `false_clears`
 (primary), `mean_time_to_flag_ticks`, `faulty_flagged`, `false_alerts`,
 `weighted_defect_exposure_ticks` (secondary), `verification_tasks` (the cost).

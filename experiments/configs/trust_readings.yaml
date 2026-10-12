@@ -1,0 +1,139 @@
+# Trust with measured readings (ADR 0012 section 9, claim #2): the citable
+# re-run of Finding 24, plus how the cross-check share trades detection
+# against latency.
+#
+#   python experiments/run_experiment.py --config experiments/configs/trust_readings.yaml --jobs 8
+#
+# Scenario names are <world>_<condition>_f<k>:
+#   none     defects + faults, no cross-checks          (the harm)
+#   check10  + 10% of inspections cross-checked         (verification alone)
+#   bids10   + trust scores in bids, alerts raised      (trust-aware bidding)
+#   fullNN   + alerted drones serviced; NN% checked     (the full system, swept)
+# The 10% ladder none -> check -> bids -> full separates what each layer buys;
+# the full03/05/10/20 sweep is the cost curve (the gate missed its 10% latency
+# limit at a 10% share, Finding 24).
+# Worlds: anomaly (saturated) and anomaly_spare. Defects at 0.01/tick; faults
+# begin at seeded ticks 500-1500. Bidding is urgency+preempt (Findings 18-21).
+# Seeds 1-16 of {anomaly,anomaly_spare}_{none,full10}_f{0,1,2} must equal the
+# scratch gate (data/runs/scratch_trust/readings_gate.csv).
+
+name: trust_readings
+policies: [urgency+preempt]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  sat_none_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0}}
+  sat_none_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1}}
+  sat_none_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2}}
+  sat_none_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3}}
+  sat_check10_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1}}
+  sat_check10_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1}}
+  sat_check10_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1}}
+  sat_check10_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1}}
+  sat_bids10_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  sat_bids10_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  sat_bids10_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  sat_bids10_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  sat_full03_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full03_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full03_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full03_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full05_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full05_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full05_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full05_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full10_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full10_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full10_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full10_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full20_f0: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full20_f1: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full20_f2: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  sat_full20_f3: {base: anomaly, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_none_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0}}
+  spare_none_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1}}
+  spare_none_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2}}
+  spare_none_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3}}
+  spare_check10_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1}}
+  spare_check10_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1}}
+  spare_check10_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1}}
+  spare_check10_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1}}
+  spare_bids10_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  spare_bids10_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  spare_bids10_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  spare_bids10_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1, trust.update_trust: true}}
+  spare_full03_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full03_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full03_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full03_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.03, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full05_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full05_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full05_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full05_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.05, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full10_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full10_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full10_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full10_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.1, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full20_f0: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 0, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full20_f1: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 1, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full20_f2: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 2, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+  spare_full20_f3: {base: anomaly_spare, overrides: {trust.sensing: reading, trust.defect_rate: 0.01, trust.faulty_drones: 3, trust.crosscheck_share: 0.2, trust.update_trust: true, trust.maintenance_pull: true}}
+
+scenarios:
+  - sat_none_f0
+  - sat_none_f1
+  - sat_none_f2
+  - sat_none_f3
+  - sat_check10_f0
+  - sat_check10_f1
+  - sat_check10_f2
+  - sat_check10_f3
+  - sat_bids10_f0
+  - sat_bids10_f1
+  - sat_bids10_f2
+  - sat_bids10_f3
+  - sat_full03_f0
+  - sat_full03_f1
+  - sat_full03_f2
+  - sat_full03_f3
+  - sat_full05_f0
+  - sat_full05_f1
+  - sat_full05_f2
+  - sat_full05_f3
+  - sat_full10_f0
+  - sat_full10_f1
+  - sat_full10_f2
+  - sat_full10_f3
+  - sat_full20_f0
+  - sat_full20_f1
+  - sat_full20_f2
+  - sat_full20_f3
+  - spare_none_f0
+  - spare_none_f1
+  - spare_none_f2
+  - spare_none_f3
+  - spare_check10_f0
+  - spare_check10_f1
+  - spare_check10_f2
+  - spare_check10_f3
+  - spare_bids10_f0
+  - spare_bids10_f1
+  - spare_bids10_f2
+  - spare_bids10_f3
+  - spare_full03_f0
+  - spare_full03_f1
+  - spare_full03_f2
+  - spare_full03_f3
+  - spare_full05_f0
+  - spare_full05_f1
+  - spare_full05_f2
+  - spare_full05_f3
+  - spare_full10_f0
+  - spare_full10_f1
+  - spare_full10_f2
+  - spare_full10_f3
+  - spare_full20_f0
+  - spare_full20_f1
+  - spare_full20_f2
+  - spare_full20_f3

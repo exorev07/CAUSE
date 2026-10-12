@@ -180,8 +180,18 @@ class TrustConfig:
     """
 
     defect_rate: float = 0.0  # probability per tick of a new hidden defect
-    detect_healthy: float = 0.95
-    detect_faulty: float = 0.20  # a degraded sensor misses most defects
+    # "binary": a drone reports defect yes/no (Finding 23: too sparse to identify
+    # faulty drones). "reading": it reports a measured condition value, so a
+    # degraded sensor is wrong on every inspection, not only on defective assets
+    # (ADR 0012 section 9, Finding 24).
+    sensing: str = "binary"
+    detect_healthy: float = 0.95  # binary sensing only
+    detect_faulty: float = 0.20  # binary only: a degraded sensor misses most defects
+    reading_sd_healthy: float = 0.03  # reading sensing only, from here down
+    reading_bias_faulty: float = -0.25  # a degraded sensor under-reads
+    reading_sd_faulty: float = 0.15
+    report_above: float = 0.2  # a reading above this reports a defect
+    agree_within: float = 0.1  # two readings this close agree
     faulty_drones: int = 0
     fault_onset_min: int = 500  # faults begin at a seeded tick in this range
     fault_onset_max: int = 1500

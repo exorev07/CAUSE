@@ -254,6 +254,9 @@ class Simulation:
         # so sensing draws must never touch self.rng. Creating a generator draws
         # nothing, so these cost the main stream nothing when trust is off.
         seed = self.config.seed
+        if self.config.trust.sensing not in ("binary", "reading"):
+            # A typo must not quietly run binary sensing (cf. scenario overrides).
+            raise ValueError(f"unknown trust.sensing {self.config.trust.sensing!r}")
         self.defect_rng = np.random.default_rng([seed, 7])
         self.sense_rng = np.random.default_rng([seed, 11])
 
@@ -796,16 +799,25 @@ class Simulation:
     def _report_inspection(self, drone: Drone, task: Task) -> None:
         """Sense, then run the cross-check this inspection belongs to (ADR 0012)."""
         cfg = self.config.trust
-        saw = trust_mod.inspect(self.state, drone, task.asset_id, self.sense_rng, cfg)
+        report: bool | float
+        if cfg.sensing == "reading":
+            report = trust_mod.read(
+                self.state, drone, task.asset_id, self.sense_rng, cfg, self.config.seed
+            )
+        else:
+            report = trust_mod.inspect(self.state, drone, task.asset_id, self.sense_rng, cfg)
         reports = self.state.crosschecks.get(task.asset_id)
         if reports is None:
             if not trust_mod.should_crosscheck(self.config.seed, task.id, cfg):
                 self._repair_if_found(task.asset_id)
                 return
             reports = self.state.crosschecks[task.asset_id] = []
-        reports.append((drone.id, saw))
+        reports.append((drone.id, report))
 
-        verdict = trust_mod.settle(reports)
+        if cfg.sensing == "reading":
+            verdict = trust_mod.settle_readings(reports, cfg)
+        else:
+            verdict = trust_mod.settle(reports)
         if verdict is None:
             self._request_verification(task.asset_id, [d for d, _ in reports])
             return

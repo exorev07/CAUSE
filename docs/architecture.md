@@ -46,7 +46,7 @@ conflict resolution are deliberately classical.
 | `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
 | `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
-| `trust.py` | Latent defects, fallible inspections, cross-check majority rule, EWMA trust, maintenance alerts. ADR 0012. |
+| `trust.py` | Latent defects, fallible inspections (yes/no reports or measured readings), cross-check majority rule, EWMA trust, maintenance alerts. ADR 0012. |
 | `bidding/policy.py` | `Observation`, `BidContext`, `BidPolicy` — **the RL seam**. |
 | `bidding/features.py` | `encode(ctx)`; shared by the fixed formula and (later) the learned policy. |
 | `bidding/fixed.py` | `FixedFormulaBidPolicy`, `NearestTaskBidPolicy`, and `UrgencyBidPolicy` (nearest + excess value; the scoring baseline for ADR 0011). |

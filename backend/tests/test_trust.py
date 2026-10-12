@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from cause import trust
 from cause.config import AnomalyConfig, SimConfig, TrustConfig
 from cause.sim import Simulation, build_policy
-from cause.types import TaskStatus
+from cause.types import DefectRecord, TaskStatus
 
 
 def with_trust(seed: int = 4, **fields) -> SimConfig:
@@ -43,11 +44,15 @@ def test_trust_is_off_by_default() -> None:
     assert all(d.trust == 1.0 for d in sim.state.drones.values())
 
 
-def test_trust_draws_nothing_from_the_shared_stream() -> None:
+@pytest.mark.parametrize("sensing", ["binary", "reading"])
+def test_trust_draws_nothing_from_the_shared_stream(sensing: str) -> None:
     """Defects, faults and sensing have their own streams: the anomaly stream
     and weather are identical with trust fully on or fully off (ADR 0007)."""
     base = replace(SimConfig(seed=7), anomalies=AnomalyConfig(rate=0.02))
-    on = replace(base, trust=replace(TrustConfig(), **FULL, maintenance_pull=True))
+    on = replace(
+        base,
+        trust=replace(TrustConfig(), **FULL, maintenance_pull=True, sensing=sensing),
+    )
     runs = []
     for config in (base, on):
         sim = Simulation(config)
@@ -87,6 +92,32 @@ def test_settle_needs_a_majority_and_ignores_unanimous_clears() -> None:
         "b": False,
         "c": True,
     }
+
+
+def test_settle_readings_compares_values_not_verdicts() -> None:
+    config = TrustConfig(agree_within=0.1)
+    assert trust.settle_readings([("a", 0.0)], config) is None
+    # Two sound readings agree, and with measurements that *is* informative.
+    assert trust.settle_readings([("a", 0.01), ("b", -0.02)], config) == {"a": True, "b": True}
+    assert trust.settle_readings([("a", 0.0), ("b", -0.3)], config) is None  # tie-breaker
+    assert trust.settle_readings([("a", 0.0), ("b", -0.3), ("c", 0.02)], config) == {
+        "a": True,
+        "b": False,
+        "c": True,
+    }
+
+
+def test_defect_magnitude_is_stable_and_bounded() -> None:
+    defects = [DefectRecord(asset_id=f"asset-{i}", tick=i * 7, criticality=0.5) for i in range(300)]
+    sizes = [trust.defect_magnitude(3, d) for d in defects]
+    assert sizes == [trust.defect_magnitude(3, d) for d in defects]
+    assert all(0.3 <= s <= 0.6 for s in sizes)
+    assert sizes != [trust.defect_magnitude(4, d) for d in defects]
+
+
+def test_unknown_sensing_is_rejected() -> None:
+    with pytest.raises(ValueError, match="sensing"):
+        Simulation(with_trust(sensing="readings"))
 
 
 # -- cross-checks ----------------------------------------------------------------
@@ -130,6 +161,23 @@ def test_faulty_drones_lose_trust_and_get_flagged() -> None:
     summary = summary_of(sim)
     assert summary["faulty_flagged"] >= 1
     assert summary["mean_time_to_flag_ticks"] is not None
+
+
+def test_readings_flag_faulty_drones_and_spare_healthy_ones() -> None:
+    """ADR 0012 section 9: a degraded sensor is wrong on every cross-check, so
+    every faulty drone gets flagged and alerts land overwhelmingly on faulty
+    drones (Finding 23's yes/no reports managed neither).
+
+    Not zero false alerts: without servicing, two faulty drones that share a
+    three-way check can outvote a healthy one. The rate is what matters."""
+    config = with_trust(**FULL, sensing="reading", fault_onset_min=200, fault_onset_max=400)
+    sim = Simulation(config, policy=build_policy("urgency", config))
+    sim.run(3000)
+    faulty = set(sim.state.fault_onsets)
+    alerts = sim.state.maintenance_alerts
+    assert faulty and faulty <= {a.drone_id for a in alerts}, "a faulty drone was never flagged"
+    true_alerts = sum(a.faulty for a in alerts)
+    assert true_alerts >= 10 * (len(alerts) - true_alerts)
 
 
 def test_scores_stay_put_without_trust_updates() -> None:

@@ -318,5 +318,6 @@ class SimState:
     maintenance_alerts: list[MaintenanceRecord] = field(default_factory=list)
     fault_onsets: dict[str, int] = field(default_factory=dict)
     # asset_id -> [(drone_id, saw_defect)] for cross-checks still in progress.
-    crosschecks: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    # asset_id -> (drone_id, report): a bool under binary sensing, a reading otherwise.
+    crosschecks: dict[str, list[tuple[str, bool | float]]] = field(default_factory=dict)
     verification_tasks: int = 0
