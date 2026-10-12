@@ -63,7 +63,7 @@ and renders on a Leaflet map with live bid explainability. The experiment
 harness runs campaigns across bid, idle and commitment policies and emits the
 comparison table, significance tests and figures.
 
-Results so far (`docs/paper/notes.md`, Findings 1–21): no bid formula beats
+Results so far (`docs/paper/notes.md`, Findings 1–24): no bid formula beats
 nearest-task while every task has the same value; once anomalies make value
 heterogeneous, a one-line urgency rule reaches the scoring ceiling; and letting
 a drone drop routine work for an urgent alert (preemption) then cuts anomaly
@@ -72,8 +72,14 @@ size and load. Three operational defects (stranded drones, charging churn, and
 the idle effects they inflated) were found and fixed along the way, each of
 which had looked like headroom for learning.
 
-Next: the claim #1 framing (study-led, with learning optional) is pending the
-guide's review, and Step 8, trust-aware bidding, is being designed (ADR 0012).
+Trust-aware bidding (claim #2, ADR 0012) is built. Cross-checking yes/no
+defect reports could not identify faulty drones (Finding 23); with measured
+sensor readings, every faulty drone is flagged in ~600 ticks with almost no
+false alerts and ~80% fewer false all-clears, at a ~12% latency cost
+(Finding 24, scratch).
+
+Next: how to report claim #2's cost (it missed a pre-registered 10% limit) and
+the claim #1 framing (study-led, learning optional) are pending the guide.
 
 ## Layout
 

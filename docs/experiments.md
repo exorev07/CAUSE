@@ -46,6 +46,7 @@ plus command log fully determines it.
 | `baselines.yaml` | 300 | bid policies across the five base scenarios (`data/runs/baselines_v4/` is the current one) |
 | `commitment.yaml` | 480 | scoring vs commitment across four anomaly regimes (Findings 18, 20; `data/runs/commitment_v2/` is current). Analyse with `--baseline urgency` |
 | `robustness.yaml` | 420 | does preemption's gain hold as anomaly rate, spike size, fleet size and load change? (Finding 21) |
+| `trust.yaml` | 640 | trust conditions × 0–3 faulty drones, yes/no defect reports (Finding 23, negative). To be re-run once measured readings are in `trust.py` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:

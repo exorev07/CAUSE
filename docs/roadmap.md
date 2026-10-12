@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 8 — trust campaign (ADR 0012); claim #1 framing pending the guide |
-| **Last completed** | Trust implemented: defects, cross-checks, EWMA, alerts, servicing (163 tests) |
+| **Current step** | Step 8 — measured-reading trust: reporting decision, then build + campaign |
+| **Last completed** | Trust campaign (Finding 23, negative) + measured-reading gate (Finding 24) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
