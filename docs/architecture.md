@@ -83,6 +83,8 @@ Order matters and is deliberate:
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011)
 3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`
+   (a drone still topping up on the charger, below `min_battery_to_leave_charger`, bids on
+   urgent work only: Finding 19)
    (a routine award that would eat into the reserve is refused; urgent work never is)
 3b. **Preempt** — if on, an urgent task nobody idle took may pull the nearest drone off
    routine work; sortie floor first, the routine task reopened
@@ -92,7 +94,8 @@ Order matters and is deliberate:
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
 5. **Movement** — advance along path, update heading
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty
-7. **Battery & safety** — drain, forced return, grounding, recharge
+7. **Battery & safety** — drain, forced return, grounding, recharge; an idle drone
+   that cannot afford a half-map sortie docks rather than waiting (Finding 12)
 8. **Metrics** — one CSV row per tick
 9. **Broadcast** — every `broadcast_every` ticks
 

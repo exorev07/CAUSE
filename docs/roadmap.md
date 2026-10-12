@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 7 — reserve mechanism, then gym env + time-boxed PPO (ADR 0011) |
-| **Last completed** | `CommitmentPolicy` seam + citable commitment campaign (Finding 18, 150 tests) |
+| **Current step** | Step 8 design (ADR 0012, proposed); claim #1 framing pending the guide |
+| **Last completed** | Charging discipline + robustness campaign (Findings 19–21, 154 tests) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -47,7 +47,7 @@ claims.
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
 | 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
-| 8 | **Trust-aware bidding** — EWMA, cross-validation, fault injection, alerts | |
+| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | design |
 | 9 | Full experiment campaign + paper draft | |
 
 Step 5 deliberately precedes Step 7: having a real baseline results table before
@@ -120,10 +120,15 @@ Work order for Step 7:
 4. ~~Citable commitment campaign~~ (`data/runs/commitment/`, Finding 18): preemption
    −31% / −27% anomaly response under load, reserve −14% when energy is scarce;
    `energy_switch` leaves only ~3–5% for a learned policy.
-4b. Explain the reserve mechanism (fewer recharge cycles — why?).
-5. Gym environment over the commitment action, regimes randomised per episode.
-6. PPO, overnight runs, time-boxed ~Oct 20–31: clearly beat `energy_switch` or
-   freeze as a matched result (ADR 0011's fallback).
+4b. ~~Explain the reserve mechanism~~: charging churn, a defect (Finding 19).
+   Fixed in the sim (`min_battery_to_leave_charger`); citable campaigns are now
+   `baselines_v4/` and `commitment_v2/` (Finding 20). The reserve keeps only
+   ~5% latency when energy is scarce, so the learnable headroom is ~3–5%.
+4c. ~~Robustness of the core result~~ (Finding 21): preemption −26–33% anomaly
+   response under every factor tried.
+5. **On hold, pending the guide:** recommended option C — the study as claim
+   #1's core, PPO dropped or reduced to an optional check. If PPO goes ahead:
+   gym environment over the commitment action, then time-boxed overnight runs.
 
 ## Deferred items → the seam that supports them
 
@@ -134,7 +139,7 @@ is additive rather than a refactor.
 |---|---|---|
 | Learned commitment policy | `CommitmentPolicy` (built, ADR 0011) | Step 7 |
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
-| Trust scores | `Drone.trust`, live term in the bid formula | Step 8 |
+| Trust scores | `Drone.trust`, live term in the bid formula (design: ADR 0012) | Step 8 |
 | Comms range / dropout | `build_observation()` filtering | Step 6 |
 | Space-time reservations | `ReservationTable.is_free()` | Step 6 |
 | 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6 |

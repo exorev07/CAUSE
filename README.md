@@ -31,7 +31,7 @@ Requires Python 3.12+ and Node 20+.
 
 ```bash
 pip install -e ".[dev,experiments]"
-python -m pytest backend/tests -q      # 150 tests, ~10 min
+python -m pytest backend/tests -q      # 154 tests, ~10 min
 python -m ruff check backend/
 ```
 
@@ -63,12 +63,17 @@ and renders on a Leaflet map with live bid explainability. The experiment
 harness runs campaigns across bid, idle and commitment policies and emits the
 comparison table, significance tests and figures.
 
-Results so far (`docs/paper/notes.md`, Findings 1–18): no bid formula beats
+Results so far (`docs/paper/notes.md`, Findings 1–21): no bid formula beats
 nearest-task while every task has the same value; once anomalies make value
-heterogeneous, a one-line urgency rule reaches the scoring ceiling; and
-commitment rules (preemption, a drone held in reserve) then cut anomaly response
-by a further 14–31%. Next: the gym environment and PPO over the commitment
-action, against an energy-aware hand rule.
+heterogeneous, a one-line urgency rule reaches the scoring ceiling; and letting
+a drone drop routine work for an urgent alert (preemption) then cuts anomaly
+response by a further 26–33%, robustly across anomaly rate, spike size, fleet
+size and load. Three operational defects (stranded drones, charging churn, and
+the idle effects they inflated) were found and fixed along the way, each of
+which had looked like headroom for learning.
+
+Next: the claim #1 framing (study-led, with learning optional) is pending the
+guide's review, and Step 8, trust-aware bidding, is being designed (ADR 0012).
 
 ## Layout
 
