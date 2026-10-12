@@ -152,6 +152,46 @@ condition therefore services drones rather than excluding them.
 - A verification inspection is an ordinary task (origin `verify`) that the
   drones which already inspected the asset may not take.
 
+### 9. Second gate: measured readings instead of yes/no reports (2026-10-12)
+
+The trust campaign (Finding 23) showed yes/no defect reports are too sparse a
+signal: a cross-check only informs when a defect is present, so faulty drones
+were flagged in at most half of runs, ~2000 ticks late, with false alerts as
+common as true ones and +24–30% latency from cross-checking 30% of
+inspections. **Decision (Ekansh, 2026-10-12): replace them with measured
+readings**, as real inspection sensors return (crack width, temperature, a
+condition score), and gate the change before building it.
+
+**Model (fixed before running):**
+- An inspection reads the asset's deviation from its known baseline: 0 when
+  sound, the defect's magnitude (0.3–0.6) when defective.
+- Healthy sensor: reading = truth + N(0, 0.03). Degraded sensor: reading =
+  truth − 0.25 + N(0, 0.15), under-reading and noisy, so it misses most defects.
+- A defect is reported when the reading exceeds 0.2.
+- Two readings of the same asset agree if they differ by at most 0.1; if not, a
+  third breaks the tie and any reading more than 0.1 from the median of the
+  three is the outlier. Every cross-check is now informative.
+- 10% of inspections cross-checked (down from 30%), everything else as in §4.
+
+**Pass thresholds (fixed before running),** saturated world, full condition,
+1–2 faulty drones, 16 seeds:
+
+| | threshold |
+|---|---|
+| faulty drones flagged within the run | ≥ 80% |
+| median time to flag | ≤ 600 ticks |
+| false alerts on healthy drones | ≤ 0.1 per run |
+| routine-latency cost vs no cross-checks | ≤ 10% |
+| false clears vs no trust | ≥ 30% fewer |
+
+**If it passes,** the measured-reading model replaces the yes/no one in
+`trust.py` and the campaign is re-run. **If it fails,** claim #2 is reported as
+the negative result of Finding 23 plus this one, and the paper says why.
+
+The model changes after a failed campaign. That is disclosed, and kept honest
+the same way as claim #1: the thresholds above were written and committed
+before the check ran.
+
 ## Consequences
 
 - The trust seam is implemented in phase (Step 8); the "do not implement"
