@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** proposed, pending the headroom check below · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** proposed; headroom gate run 2026-10-12 (Finding 22: missed on exposure, large on false clears), metric decision pending · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
