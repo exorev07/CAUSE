@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Plan gaps: comms layer built (ADR 0013, gate Finding 28), campaign next; see PROGRESS.md item 7; paper draft last |
+| **Current step** | Plan gaps: comms layer done (ADR 0013, Findings 28–30); reservations only if time allows; see PROGRESS.md item 7; paper draft last |
 | **Last completed** | Measured-reading trust built + campaign (Finding 25) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
