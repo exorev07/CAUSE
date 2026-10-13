@@ -137,12 +137,17 @@ def inject_region_priority(
     magnitude = config.priority_injection[priority - 1]
     region = set(cells)
 
+    # Every asset in the region is flagged, not only those whose uncertainty
+    # moved. An asset already saturated at 1.0 cannot rise, and if only "moved"
+    # assets carried the priority, a low-criticality one (info value below the
+    # generation threshold forever) would be silently ignored -- the exact
+    # failure the bypass in generate_tasks exists to prevent. Finding 26.
     touched: list[Asset] = []
     for asset in state.assets.values():
         if (asset.cell[0], asset.cell[1]) not in region:
             continue
-        if inject_information(asset, magnitude) > 0.0:
-            touched.append(asset)
+        inject_information(asset, magnitude)
+        touched.append(asset)
 
     if touched:
         kind = (

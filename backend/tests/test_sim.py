@@ -227,6 +227,31 @@ def test_manager_priority_raises_uncertainty_and_creates_tasks() -> None:
     assert any(t.priority == 5 and t.origin == "manager" for t in tasks)
 
 
+def test_priority_reaches_a_saturated_low_criticality_asset() -> None:
+    """Uncertainty already at 1.0 cannot rise, but the flag must still land.
+
+    Such an asset sits below the generation threshold forever, so the priority
+    bypass is the only way it ever gets a task (Finding 26).
+    """
+    sim = Simulation(SimConfig(seed=8))
+    sim.run(100)
+    target = next(iter(sim.state.assets.values()))
+    target.criticality = 0.1
+    target.uncertainty = 1.0
+    for task in sim.state.tasks.values():
+        if task.asset_id == target.id:
+            task.status = TaskStatus.FAILED
+
+    touched = inject_region_priority(
+        sim.state, sim.config.tasks, [(target.cell[0], target.cell[1])], priority=3
+    )
+    assert target in touched
+
+    sim.tick()
+    tasks = [t for t in sim.state.tasks.values() if t.asset_id == target.id]
+    assert any(t.priority == 3 and t.status != TaskStatus.FAILED for t in tasks)
+
+
 def test_priority_is_consumed_once() -> None:
     """A pending priority must not keep re-tagging every future task."""
     sim = Simulation(SimConfig(seed=8))
