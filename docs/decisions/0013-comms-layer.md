@@ -1,6 +1,6 @@
 # 0013 — Comms layer: range-limited links, component-local auctions, delayed reports
 
-**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed by Ekansh); §9 gate passed (Finding 28) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (`Initial-Plan.md` §Communication layer); the rest of Step 6 stays deferred
+**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed by Ekansh); §9 gate passed (Finding 28); first campaign hit a stranding defect, fixed with a lost-link return (Finding 29); campaign: H1, H2, H3 all pass (Finding 30) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (`Initial-Plan.md` §Communication layer); the rest of Step 6 stays deferred
 
 ## Context
 
@@ -245,3 +245,11 @@ Choices made while building it that the sections above did not settle:
 - **Off is untouched.** `_step_comms` returns at once. `topology is None` takes
   every original code path. The test suite checks that an unbounded range
   reproduces comms-off exactly, with trust, faults and preemption all active.
+- **Lost-link return (added 2026-10-14, Finding 29).** An idle drone out of
+  ground contact whose component knows of no open task repositions towards the
+  nearest base. It stays IDLE and biddable, and stops when contact returns.
+  Without it, drones stranded out of contact beside work they could not hear
+  of. This is an operational rule placed like the floor (before the idle
+  policy), and the one documented exception to "nothing moves an idle drone
+  except `IdlePolicy`". The first campaign, run without it, is
+  `data/runs/comms_v1/` and is not citable.

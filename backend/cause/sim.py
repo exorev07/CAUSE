@@ -328,6 +328,8 @@ class Simulation:
         # component index -> task ids it believes open, for this tick.
         self._comp_open: dict[int, set[str]] = {}
         self._tasks_announced: int = 0  # next_task_seq at the last comms step
+        # Drones flying the lost-link procedure (ADR 0013, Finding 29).
+        self._lost_link: set[str] = set()
 
     # -- setup ------------------------------------------------------------
 
@@ -971,6 +973,9 @@ class Simulation:
                 allowed.append(drone)
             else:
                 drone_mod.stop_reposition(drone)
+                self._lost_link.discard(drone.id)
+        if self.topology is not None:
+            allowed = self._lost_link_return(allowed)
 
         every = self.config.idle.decision_every
         due = [d for d in allowed if self.state.tick % every == 0 or d.id in newly_idle]
@@ -995,6 +1000,47 @@ class Simulation:
                 self._anticipate(drone, taken)
             else:
                 drone_mod.stop_reposition(drone)
+
+    def _lost_link_return(self, idle: list[Drone]) -> list[Drone]:
+        """Send idle drones that cannot hear of any work back towards contact.
+
+        The lost-link procedure every real UAV autopilot has. Without it, a drone
+        that finishes a job out of ground contact and knows of nothing else waits
+        where it is until its battery reaches the dock threshold, hearing of no
+        new work: 27 tasks open at ground beside 6 idle drones in `nominal` at
+        R = 25 (Finding 29). An operational rule, not a policy choice, so it runs
+        after the reposition floor and before the idle policy, like the floor;
+        the drone stays IDLE and biddable on the way. Returns the drones left for
+        the idle policy.
+        """
+        topo = self.topology
+        assert topo is not None
+        rest: list[Drone] = []
+        for drone in idle:
+            idx = topo.index.get(drone.id)
+            stranded = (
+                idx is not None and idx != 0 and not self._comp_open.get(idx)
+            )
+            if not stranded:
+                if drone.id in self._lost_link:
+                    self._lost_link.discard(drone.id)
+                    drone_mod.stop_reposition(drone)  # back in touch: policy decides
+                rest.append(drone)
+                continue
+            target = min(
+                (b.cell for b in self.state.base_stations),
+                key=lambda c: (math.hypot(drone.pos[0] - c[0], drone.pos[1] - c[1]), c),
+            )
+            if drone.id in self._lost_link and drone.staging == target:
+                continue  # already on its way
+            path = self.planner.plan(drone.cell, target)
+            if path is None:
+                rest.append(drone)
+                continue
+            drone.grid_rev_seen = self.grid.revision
+            drone_mod.start_reposition(drone, target, path.cells)
+            self._lost_link.add(drone.id)
+        return rest
 
     def _anticipate(self, drone: Drone, taken: set[tuple[int, int, int]]) -> None:
         asset = staging_mod.anticipate_target(self.state, drone, self.config, taken)

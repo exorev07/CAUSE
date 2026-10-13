@@ -223,3 +223,20 @@ def test_safety_does_not_wait_on_a_link() -> None:
     assert not sim.topology.ground_knows("d-03")
     sim._step_battery(sim.config.dt)
     assert drone.state == DroneState.RETURNING
+
+
+def test_a_stranded_idle_drone_flies_back_into_contact_and_stays_biddable() -> None:
+    sim = Simulation(comms_on(range_cells=20.0))
+    drone = sim.state.drones["d-03"]
+    drone.pos = FAR  # idle, out of contact, knowing of no task (Finding 29)
+    sim.state.tick += 1
+    sim._step_comms()
+    sim._step_idle()
+    assert drone.state == DroneState.IDLE and drone.is_available_to_bid()
+    assert drone.staging in {b.cell for b in sim.state.base_stations}
+
+    drone.pos = base_xy(sim, 5.0)  # back in contact: the idle policy decides again
+    sim.state.tick += 1
+    sim._step_comms()
+    sim._step_idle()
+    assert drone.staging is None

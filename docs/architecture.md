@@ -97,7 +97,8 @@ Order matters and is deliberate:
 3c. **Comms views** — drones ground hears leave the tick knowing its ledger, this tick's awards included
 4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
    (repositioning drones included)
-4b. **Idle** — reposition floor → `idle_policy.decide()` → the sim executes the option.
+4b. **Idle** — reposition floor → lost-link return (comms on: a stranded idle drone heads for
+   the nearest base) → `idle_policy.decide()` → the sim executes the option.
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
 5. **Movement** — advance along path, update heading
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty (out of ground
@@ -129,7 +130,10 @@ Breaking any of these is a bug, not a style preference:
    `schema_version` on any breaking change.
 3. **Nothing bypasses `BidPolicy` to score a bid.** The auction depends only on
    the Protocol. Likewise nothing moves an idle drone except via `IdlePolicy`,
-   and nothing refuses or preempts work except via `CommitmentPolicy`.
+   and nothing refuses or preempts work except via `CommitmentPolicy`. One
+   operational exception, placed like the floor (before the policy): the
+   **lost-link return** sends an idle drone that is out of ground contact and
+   knows of no open task towards the nearest base (ADR 0013, Finding 29).
 4. **The safety floor is checked before the policy, never after.** See above.
    This holds for every seam: `may_reposition()` runs before an idle
    decision, and `check_sortie()` before any preemption takes effect.
