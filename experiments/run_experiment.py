@@ -53,6 +53,7 @@ from cause.sim import (  # noqa: E402
     build_policy,
     split_policy_spec,
 )
+from cause.tasks import inject_region_priority  # noqa: E402
 
 DEFAULT_OUT = _REPO_ROOT / "data" / "runs"
 
@@ -114,7 +115,53 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "drones.charge_rate": 0.3,
         "anomalies.rate": 0.01,
     },
+    # Recovery after a shock (Initial-Plan stress test). The world is nominal;
+    # the shock itself is in SHOCKS. Nominal, not `stress`, because recovery needs
+    # an equilibrium to return to and a saturated fleet never has one.
+    "shock": {},
+    "shock_sparse": {"drones.count": 5},
+    # The same, but the shock hits one quadrant. A whole-map shock raises every
+    # asset equally, so every bid formula is nearest; a local one gives a
+    # value-aware score something to prefer.
+    "shock_region": {},
+    "shock_region_sparse": {"drones.count": 5},
 }
+
+
+@dataclass(frozen=True)
+class Shock:
+    """An `inject_stress` at a fixed tick, over the whole map or one rectangle.
+
+    Kept out of SCENARIOS because those are SimConfig overrides and a shock is an
+    *event* during the run, not a different world. Applied through the same
+    `inject_region_priority` door the dashboard's stress button uses.
+    """
+
+    tick: int
+    priority: int
+    # (x0, y0, x1, y1) as fractions of the grid, half-open; None = whole map.
+    region: tuple[float, float, float, float] | None = None
+
+
+_QUADRANT = (0.0, 0.0, 0.5, 0.5)
+SHOCKS: dict[str, Shock] = {
+    "shock": Shock(3000, 3),
+    "shock_sparse": Shock(3000, 3),
+    # Priority 5 (+0.95) because a quarter of the map at priority 3 barely moves
+    # the fleet-wide mean the recovery metric is read from.
+    "shock_region": Shock(3000, 5, _QUADRANT),
+    "shock_region_sparse": Shock(3000, 5, _QUADRANT),
+}
+
+
+def shock_cells(sim: Simulation, shock: Shock) -> list[tuple[int, int]]:
+    """Asset cells the shock covers."""
+    cells = [(a.cell[0], a.cell[1]) for a in sim.state.assets.values()]
+    if shock.region is None:
+        return cells
+    w, h = sim.config.grid.width, sim.config.grid.height
+    x0, y0, x1, y1 = shock.region
+    return [(x, y) for x, y in cells if x0 * w <= x < x1 * w and y0 * h <= y < y1 * h]
 
 
 def apply_overrides(config: SimConfig, overrides: dict[str, Any]) -> SimConfig:
@@ -196,7 +243,15 @@ def execute(spec: RunSpec) -> dict[str, Any]:
         idle_policy=build_idle_policy(idle_name, config),
         commitment_policy=build_commitment_policy(commitment_name, config),
     )
-    sim.run(spec.ticks)
+    shock = SHOCKS.get(spec.scenario)
+    if shock is not None and shock.tick < spec.ticks:
+        sim.run(shock.tick)
+        inject_region_priority(
+            sim.state, config.tasks, shock_cells(sim, shock), shock.priority, origin="stress"
+        )
+        sim.run(spec.ticks - shock.tick)
+    else:
+        sim.run(spec.ticks)
     # Reported under the spec ("nearest+anticipate"), so a hold run keeps the
     # bare bid-policy name every earlier campaign used.
     summary = sim.metrics.finalise(sim.state, config, spec.policy)

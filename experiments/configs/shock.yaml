@@ -1,0 +1,13 @@
+# Recovery after a shock (PROGRESS item 7.1): a priority stress injection
+# (whole map at priority 3, or one quadrant at priority 5)
+# at tick 3000 (run_experiment.SHOCKS), then ticks until mean
+# uncertainty is back to its pre-shock level.
+#
+#   python experiments/run_experiment.py --config experiments/configs/shock.yaml --jobs 4
+#   python experiments/recovery.py --runs data/runs/shock
+
+name: shock
+policies: [arbitrary, nearest, fixed]
+scenarios: [shock, shock_sparse, shock_region, shock_region_sparse]
+seeds: 10
+ticks: 6000

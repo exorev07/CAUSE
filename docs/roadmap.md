@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Plan gaps: recovery-after-shock metric, then comms layer (see PROGRESS.md item 7); paper draft last |
+| **Current step** | Plan gaps: comms layer next (recovery-after-shock done, Finding 26) (see PROGRESS.md item 7); paper draft last |
 | **Last completed** | Measured-reading trust built + campaign (Finding 25) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |

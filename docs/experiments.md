@@ -109,6 +109,18 @@ and the comment naming that question is the part that matters.
 | `anomaly_spare` | `nominal` + anomaly rate 0.01 | commitment with spare capacity, where little should matter. ADR 0011. |
 | `anomaly_sparse` | `sparse_fleet` + anomaly rate 0.01 | commitment with half the fleet, where a reserve should hurt. ADR 0011. |
 | `anomaly_scarce` | `energy_scarce` + anomaly rate 0.01 | commitment when energy binds, where a reserve should pay. ADR 0011. |
+| `shock` | `nominal` + whole-map priority-3 stress at tick 3000 | how fast does the fleet recover from a shock? Finding 26. |
+| `shock_sparse` | `sparse_fleet` + the same shock | does recovery degrade gracefully with half the fleet? |
+| `shock_region` | `nominal` + one-quadrant priority-5 stress at tick 3000 | does a local shock let value-aware scoring beat `nearest`? (No.) |
+| `shock_region_sparse` | `sparse_fleet` + the same regional shock | the same, with half the fleet |
+
+The shock itself is an event, not a config override, so it lives in
+`SHOCKS` (scenario → `Shock(tick, priority, region)`) and `execute()` applies it
+mid-run. Recovery numbers come from
+`python experiments/recovery.py --runs data/runs/shock`: curve recovery and area
+on `mean_uncertainty`, per-asset shock latency and clearance from `tasks.csv`
+(primary for regional shocks, whose curve excess is near the noise), Welch
+tests vs `nearest`, a definition-sensitivity table and `fig_recovery`.
 
 Adding one is three lines; a typo in an override raises `KeyError` rather than
 silently running the nominal case.
