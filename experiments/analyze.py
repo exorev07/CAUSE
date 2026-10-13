@@ -28,8 +28,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,10 @@ import pandas as pd
 
 matplotlib.use("Agg")  # no display on a headless box; must precede pyplot
 import matplotlib.pyplot as plt  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from cause.config import SimConfig  # noqa: E402
+from cause.sim import Simulation  # noqa: E402
 
 # Metrics reported in the comparison table, with display names and direction.
 # `higher_is_better` drives both the arrow in the table and which tail of the
@@ -56,6 +62,8 @@ METRICS: dict[str, dict[str, Any]] = {
     "preemptions": {"label": "Preemptions", "higher_is_better": False, "fmt": "{:.1f}"},
     "final_mean_uncertainty": {"label": "Final uncertainty", "higher_is_better": False,
                                "fmt": "{:.3f}"},
+    "final_mean_uncertainty_taskable": {"label": "Final uncertainty, taskable assets",
+                                        "higher_is_better": False, "fmt": "{:.3f}"},
     "drones_grounded": {"label": "Drones grounded", "higher_is_better": False, "fmt": "{:.2f}"},
     "mean_anomaly_response_ticks": {"label": "Anomaly response (ticks)",
                                     "higher_is_better": False, "fmt": "{:.1f}"},
@@ -93,6 +101,83 @@ PALETTE = {
 # --------------------------------------------------------------------------- #
 
 
+def config_from_json(raw: dict[str, Any]) -> SimConfig:
+    """Rebuild the SimConfig a run recorded in its `config.json`.
+
+    Fields a newer SimConfig added take their defaults (older runs predate
+    them); fields it dropped are ignored. JSON lists go back to tuples.
+    """
+    def build(cls: type, data: dict[str, Any]) -> Any:
+        kwargs: dict[str, Any] = {}
+        for f in dataclasses.fields(cls):
+            if f.name not in data:
+                continue
+            value = data[f.name]
+            default = getattr(cls(), f.name) if f.name != "seed" else None
+            if dataclasses.is_dataclass(default) and isinstance(value, dict):
+                value = build(type(default), value)
+            elif isinstance(value, list):
+                value = tuple(value)
+            kwargs[f.name] = value
+        return cls(**kwargs)
+
+    return build(SimConfig, raw)
+
+
+@lru_cache(maxsize=256)
+def _untaskable(config_text: str) -> tuple[int, dict[str, tuple[float, float]]]:
+    """Asset count, and {id: (initial uncertainty, decay rate)} for every asset
+    that can never generate a task on its own.
+
+    info_value = criticality x uncertainty and uncertainty is capped at 1.0, so
+    an asset with criticality below `generation_threshold` never crosses it and
+    is inspected only on a manager flag (Finding 27). The world is rebuilt from
+    the run's own config, so the set is exact, not inferred from the seed.
+    """
+    config = config_from_json(json.loads(config_text))
+    sim = Simulation(config)
+    threshold = config.tasks.generation_threshold
+    low = {
+        a.id: (a.uncertainty, a.uncertainty_rate * config.dt)
+        for a in sim.state.assets.values()
+        if a.criticality < threshold
+    }
+    return len(sim.state.assets), low
+
+
+def taskable_uncertainty(run_dir: Path, final_mean: float, ticks: int) -> float:
+    """Final mean uncertainty over the assets the system can task on its own.
+
+    Untaskable assets are taken out of the logged fleet-wide mean, which needs
+    each one's final value. Uncertainty only grows linearly, rises on injection
+    and resets to 0 on inspection, so pure growth since the last inspection is a
+    lower bound; when that bound reaches 1.0 the asset is exactly 1.0. If any
+    untaskable asset might still be below 1.0 at the end (a short run, a recent
+    manager flag), the run returns NaN rather than a wrong number.
+    """
+    config_path = run_dir / "config.json"
+    if not config_path.is_file() or pd.isna(final_mean):
+        return float("nan")
+    n, low = _untaskable(config_path.read_text(encoding="utf-8"))
+    if not low:
+        return float(final_mean)
+
+    last: dict[str, float] = {}
+    tasks_csv = run_dir / "tasks.csv"
+    if tasks_csv.is_file():
+        tasks = pd.read_csv(tasks_csv, usecols=["asset_id", "completed_tick"])
+        done = tasks[tasks["asset_id"].isin(low)].dropna(subset=["completed_tick"])
+        last = done.groupby("asset_id")["completed_tick"].max().to_dict()
+
+    for asset_id, (initial, rate) in low.items():
+        floor = (
+            rate * (ticks - last[asset_id]) if asset_id in last else initial + rate * ticks
+        )
+        if floor < 1.0:
+            return float("nan")
+    return (n * final_mean - len(low)) / (n - len(low))
+
+
 def load_runs(runs_dir: Path) -> pd.DataFrame:
     """Collect every run's summary into one frame, one row per run."""
     rows: list[dict[str, Any]] = []
@@ -100,6 +185,10 @@ def load_runs(runs_dir: Path) -> pd.DataFrame:
         data = json.loads(summary_path.read_text(encoding="utf-8"))
         data.setdefault("scenario", "nominal")  # runs from the bare CLI predate scenarios
         data["run_dir"] = summary_path.parent.name
+        data["final_mean_uncertainty_taskable"] = taskable_uncertainty(
+            summary_path.parent, data.get("final_mean_uncertainty", float("nan")),
+            data.get("ticks", 0),
+        )
         rows.append(data)
 
     if not rows:
