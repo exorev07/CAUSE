@@ -7,9 +7,10 @@ anywhere else -- `auction.py` depends on the Protocol, never on an implementatio
 
 Two rules make that work, and both are load-bearing:
 
-1. A policy receives an `Observation`, NEVER `SimState`. Decentralization is
-   modelled by filtering what `build_observation()` chooses to reveal, so the
-   comms layer (Step 6) is a change to one function rather than to every policy.
+1. A policy receives an `Observation`, NEVER `SimState`, so it can depend only
+   on what a drone could know. The comms layer (ADR 0013) filters `peers` and
+   the aggregates to the drone's component -- but no shipping policy reads
+   them, so comms act through which tasks a drone may bid on, not through here.
 
 2. The safety floor is evaluated in `auction.py` BEFORE any policy call. A policy
    is never consulted about a bid the floor forbids, so it cannot learn to
@@ -31,8 +32,8 @@ from ..types import Cell, DroneState
 class PeerSnapshot:
     """What one drone knows about another.
 
-    Populated from telemetry broadcasts. Range-filtered from Step 6; currently
-    every drone sees every peer.
+    Populated from telemetry heartbeats: only peers in the drone's comms
+    component (ADR 0013); every live peer with comms off.
     """
 
     drone_id: str
@@ -68,8 +69,9 @@ class TaskView:
 class Observation:
     """Everything a drone is ALLOWED to know when bidding.
 
-    The comms constraint lives in what `build_observation()` puts in here -- not
-    in policy code. Adding dropout later means filtering `peers`, nothing else.
+    The comms constraint on these fields lives in `build_observation()`, not in
+    policy code. The constraint that changes behaviour -- which tasks a drone
+    has heard of -- lives in the auction (ADR 0013).
     """
 
     tick: int
@@ -83,8 +85,8 @@ class Observation:
 
     peers: list[PeerSnapshot] = field(default_factory=list)
 
-    # Fleet-level context. Available now because comms are unconstrained; from
-    # Step 6 these degrade to estimates from whatever telemetry arrived.
+    # Fleet-level context: exact with comms off, otherwise estimated from the
+    # drone's component (ADR 0013).
     open_task_count: int = 0
     fleet_mean_battery: float = 100.0
 

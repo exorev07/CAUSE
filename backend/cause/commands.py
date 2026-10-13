@@ -76,7 +76,7 @@ def build_init_frame(sim: Simulation) -> InitFrame:
             BaseStationInfo(
                 id=b.id,
                 pos=grid.cell_to_latlon(b.cell),
-                comms_range_m=b.comms_range * 20.0,  # ~20 m per cell
+                comms_range_m=config.comms.range_cells * 20.0,  # ~20 m per cell; ADR 0013
                 slots=b.slots,
             )
             for b in sim.state.base_stations

@@ -1,0 +1,60 @@
+# Comms robustness (ADR 0013 §10): does coordination, and the commitment
+# result, survive range-limited links?
+#
+#   python experiments/run_experiment.py --config experiments/configs/comms.yaml --jobs 4
+#   python experiments/analyze.py --runs data/runs/comms --baseline nearest
+#
+# Ranges come from the gate (Finding 28): with relay, about 4 / 17 / 58 / 85% of
+# drone-ticks are out of ground contact at R = 80 / 60 / 40 / 25. R = 25 exists
+# only to find the breakdown point. Full comms is the bare scenario (comms off;
+# an unbounded range reproduces it exactly, test_comms.py). Trust is off so the
+# two layers are not confounded.
+#
+# Pre-registered (ADR 0013 §10): H1 nominal `nearest` completion within 3 points
+# of full comms at r60_drop; H2 `nearest` beats `arbitrary` on completion in
+# `anomaly` at every R >= 40 (p < 0.05); H3 at r60 preemption keeps at least half
+# its full-comms anomaly-response gain over `nearest`. 10 seeds; any cell the
+# paper quotes is re-run at 20.
+
+name: comms
+policies: [arbitrary, nearest, urgency+preempt]
+seeds: 10
+ticks: 4000
+
+define_scenarios:
+  nominal_r80:        {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 80}}
+  nominal_r60:        {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 60}}
+  nominal_r40:        {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 40}}
+  nominal_r25:        {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 25}}
+  nominal_r80_drop:   {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 80, comms.dropout: 0.2}}
+  nominal_r60_drop:   {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 60, comms.dropout: 0.2}}
+  nominal_r40_drop:   {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2}}
+  nominal_r60_direct: {base: nominal, overrides: {comms.enabled: true, comms.range_cells: 60, comms.relay: false}}
+  anomaly_r80:        {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 80}}
+  anomaly_r60:        {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 60}}
+  anomaly_r40:        {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40}}
+  anomaly_r25:        {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25}}
+  anomaly_r80_drop:   {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 80, comms.dropout: 0.2}}
+  anomaly_r60_drop:   {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 60, comms.dropout: 0.2}}
+  anomaly_r40_drop:   {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2}}
+  anomaly_r60_direct: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 60, comms.relay: false}}
+
+scenarios:
+  - nominal
+  - nominal_r80
+  - nominal_r60
+  - nominal_r40
+  - nominal_r25
+  - nominal_r80_drop
+  - nominal_r60_drop
+  - nominal_r40_drop
+  - nominal_r60_direct
+  - anomaly
+  - anomaly_r80
+  - anomaly_r60
+  - anomaly_r40
+  - anomaly_r25
+  - anomaly_r80_drop
+  - anomaly_r60_drop
+  - anomaly_r40_drop
+  - anomaly_r60_direct

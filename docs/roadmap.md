@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Plan gaps: comms layer next (recovery-after-shock done, Finding 26) (see PROGRESS.md item 7); paper draft last |
+| **Current step** | Plan gaps: comms layer built (ADR 0013, gate Finding 28), campaign next; see PROGRESS.md item 7; paper draft last |
 | **Last completed** | Measured-reading trust built + campaign (Finding 25) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -140,7 +140,7 @@ is additive rather than a refactor.
 | Learned commitment policy | `CommitmentPolicy` (built, ADR 0011) | Step 7 |
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
 | Trust scores | `trust.py` (built, ADR 0012); `TrustConfig` off by default | Step 8 |
-| Comms range / dropout | `build_observation()` filtering | Step 6 |
+| Comms range / dropout | `comms.py` + `Simulation._step_comms` | **done** (ADR 0013) |
 | Space-time reservations | `ReservationTable.is_free()` | Step 6 |
 | 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Task bundles | `Drone.bundle` | Step 6 |

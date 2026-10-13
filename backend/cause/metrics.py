@@ -131,6 +131,32 @@ def tick_row(state: SimState, awards_this_tick: int) -> dict[str, Any]:
     }
 
 
+def comms_summary(state: SimState) -> dict[str, Any]:
+    """What range-limited comms cost the fleet (ADR 0013). Zeros with comms off."""
+    tx = state.comms_tx
+    total = sum(tx.values())
+    delays = state.report_delays
+    return {
+        "comms_out_of_contact_share": (
+            round(state.out_of_contact_ticks / state.drone_ticks, 6) if state.drone_ticks else 0.0
+        ),
+        "comms_tx_heartbeat": tx["heartbeat"],
+        "comms_tx_event": tx["event"],
+        "comms_tx_request": tx["request"],
+        "comms_tx_per_drone_tick": (
+            round(total / state.drone_ticks, 4) if state.drone_ticks else 0.0
+        ),
+        "conflicting_awards": state.conflicting_awards,
+        "duplicate_inspections": state.duplicate_inspections,
+        "wasted_flight_distance": round(state.wasted_flight_distance, 4),
+        # Only inspections that were late: one ground heard at once is not a delay.
+        "late_reports": len(delays),
+        "mean_report_delay_ticks": round(float(np.mean(delays)), 3) if delays else None,
+        # Done but never reported: the run ended with the drone still out of contact.
+        "reports_undelivered": sum(len(d.pending_reports) for d in state.drones.values()),
+    }
+
+
 def trust_summary(state: SimState) -> dict[str, Any]:
     """Defects, false clears and maintenance alerts (ADR 0012).
 
@@ -346,6 +372,7 @@ class MetricsLogger:
             )
             if state.assets
             else 0.0,
+            **comms_summary(state),
         }
 
     def finalise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:

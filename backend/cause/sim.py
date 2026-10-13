@@ -17,6 +17,7 @@ Run headless:
 from __future__ import annotations
 
 import argparse
+import math
 from collections import deque
 from pathlib import Path
 
@@ -24,6 +25,7 @@ import numpy as np
 
 from . import anomalies as anomalies_mod
 from . import assets as assets_mod
+from . import comms as comms_mod
 from . import drone as drone_mod
 from . import staging as staging_mod
 from . import tasks as tasks_mod
@@ -56,6 +58,7 @@ from .grid import Grid, ReservationTable
 from .metrics import MetricsLogger
 from .planner import PathPlanner
 from .types import (
+    Asset,
     Award,
     BaseStation,
     Bid,
@@ -63,6 +66,7 @@ from .types import (
     DroneState,
     Event,
     EventKind,
+    PendingReport,
     SimState,
     Task,
     TaskStatus,
@@ -159,18 +163,27 @@ def build_policy(name: str, config: SimConfig) -> BidPolicy:
     return policy_cls()
 
 
-def build_observation(state: SimState, drone: Drone, grid_revision: int) -> Observation:
+def build_observation(
+    state: SimState,
+    drone: Drone,
+    grid_revision: int,
+    heard: frozenset[str] | None = None,
+    open_count: int | None = None,
+) -> Observation:
     """What this drone is allowed to know right now.
 
-    THE COMMS SEAM (Step 6). Today every drone sees every peer and exact fleet
-    aggregates. Adding range limits and dropout means filtering `peers` and
-    degrading the aggregates *here* -- no policy, auction or sim code changes.
+    `heard` is the drone's comms component (ADR 0013): peers and fleet
+    aggregates come from it alone. None means comms are off and everything is
+    visible. `open_count` overrides the open-task count for a component out of
+    ground contact, which knows only its own view. No shipping policy reads
+    these fields; what comms change for them is which tasks they may bid on.
     """
     peers: list[PeerSnapshot] = []
     for other in state.drones.values():
         if other.id == drone.id or other.state == DroneState.GROUNDED:
             continue
-        # Step 6: skip peers outside drone.comms_range, or drop probabilistically.
+        if heard is not None and other.id not in heard:
+            continue
         committed = None
         if other.current_task_id is not None:
             task = state.tasks.get(other.current_task_id)
@@ -185,9 +198,14 @@ def build_observation(state: SimState, drone: Drone, grid_revision: int) -> Obse
             )
         )
 
-    live = [d for d in state.drones.values() if d.state != DroneState.GROUNDED]
+    live = [
+        d
+        for d in state.drones.values()
+        if d.state != DroneState.GROUNDED and (heard is None or d.id in heard)
+    ]
     fleet_mean_battery = float(np.mean([d.battery for d in live])) if live else 0.0
-    open_count = sum(1 for t in state.tasks.values() if t.status == TaskStatus.OPEN)
+    if open_count is None:
+        open_count = sum(1 for t in state.tasks.values() if t.status == TaskStatus.OPEN)
 
     return Observation(
         tick=state.tick,
@@ -301,6 +319,16 @@ class Simulation:
         # before the next tick boundary can still find its target.
         self.reserved_zone_ids: set[str] = set()
 
+        # Comms (ADR 0013). None while comms are off, which every code path
+        # reads as "one component holding everyone, ground included".
+        self.topology: comms_mod.Topology | None = None
+        # drone -> (tick of the freshest ground knowledge behind it, task ids it
+        # believes open). Only read for drones out of ground contact.
+        self._views: dict[str, tuple[int, set[str]]] = {}
+        # component index -> task ids it believes open, for this tick.
+        self._comp_open: dict[int, set[str]] = {}
+        self._tasks_announced: int = 0  # next_task_seq at the last comms step
+
     # -- setup ------------------------------------------------------------
 
     def _schedule_faults(self) -> None:
@@ -364,7 +392,6 @@ class Simulation:
                 state=DroneState.IDLE,
                 battery=self.config.drones.battery_capacity,
                 speed=self.config.drones.speed,
-                comms_range=self.config.drones.comms_range_cells,
             )
         return drones
 
@@ -386,9 +413,11 @@ class Simulation:
 
         self._step_environment(dt)          # 1
         self._step_task_generation()        # 2
+        self._step_comms()                  # 2a
         self._step_commitment()             # 2b
         awards = self._step_auction()       # 3
         self._step_preempt()                # 3b
+        self._refresh_ground_views()        # 3c
         self._step_replan()                 # 4
         self._step_idle()                   # 4b
         self._step_movement(dt)             # 5
@@ -427,6 +456,184 @@ class Simulation:
         tasks_mod.generate_tasks(self.state, self.config.tasks)
         tasks_mod.expire_stale_tasks(self.state, self.config.tasks)
 
+    # -- comms (ADR 0013) -------------------------------------------------
+
+    def _step_comms(self) -> None:
+        """Who hears whom this tick, and what that lets each side learn.
+
+        Ground syncs with every drone it can reach (reports in, claims
+        reconciled), then each component pools what its members know. Off, this
+        does nothing at all, so every earlier result reproduces.
+        """
+        cfg = self.config.comms
+        if not cfg.enabled:
+            return
+        tasks_before = self._tasks_announced
+        self._tasks_announced = self.state.next_task_seq
+        topo = comms_mod.connect(self.state, cfg, self.config.seed)
+        self.topology = topo
+
+        live = [d for d in self.state.drones.values() if d.state != DroneState.GROUNDED]
+        self.state.drone_ticks += len(live)
+        self.state.out_of_contact_ticks += sum(1 for d in live if not topo.ground_knows(d.id))
+
+        self._sync_ground()
+        self._merge_views()
+
+        tx = self.state.comms_tx
+        tx["heartbeat"] += sum(topo.broadcast_cost(d.id) for d in live)
+        tx["event"] += (self.state.next_task_seq - tasks_before) * topo.broadcast_cost(
+            comms_mod.GROUND
+        )
+
+    def _sync_ground(self) -> None:
+        """Reconcile ground's ledger with every drone it hears (ADR 0013 4-5)."""
+        topo = self.topology
+        assert topo is not None
+        connected = [
+            d for d in sorted(self.state.drones.values(), key=lambda d: d.id)
+            if topo.ground_knows(d.id)
+        ]
+
+        # 1. Reports, oldest first, so the belief replays in the order it happened.
+        due = sorted(
+            ((r, d) for d in connected for r in d.pending_reports),
+            key=lambda pair: (pair[0].tick, pair[1].id),
+        )
+        for d in connected:
+            d.pending_reports = []
+        for report, d in due:
+            self._deliver_late(d, report)
+
+        # 2. Claims ground holds for drones that have since dropped them.
+        holding = {d.id: d.current_task_id for d in connected}
+        for task in self.state.tasks.values():
+            if task.status not in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+                continue
+            holder = task.assigned_drone_id
+            if holder in holding and holding[holder] != task.id:
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                task.assigned_tick = None
+
+        # 3. Claims ground has not heard of. Higher bid keeps the task, ties to
+        # the lower drone id: the same rule as auction.resolve().
+        for d in connected:
+            task = self.state.tasks.get(d.current_task_id) if d.current_task_id else None
+            if task is None:
+                continue
+            holder = task.assigned_drone_id
+            if holder == d.id and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+                continue
+            if task.status in (TaskStatus.OPEN, TaskStatus.FAILED):
+                # FAILED: it expired while nobody ground could hear was on it.
+                self._ground_accepts(d, task)
+            elif task.status == TaskStatus.DONE:
+                self._lose_claim(d, f"{task.id} already done")
+            elif holder is None or (d.claim_value, holder) > (task.claim_value, d.id):
+                # (value, other id) > (their value, my id): higher value, or a
+                # tie broken towards the lower id.
+                rival = self.state.drones.get(holder) if holder else None
+                self._ground_accepts(d, task)
+                if (
+                    rival is not None
+                    and topo.ground_knows(rival.id)
+                    and rival.current_task_id == task.id
+                ):
+                    self._lose_claim(rival, f"{task.id} lost to {d.id}")
+                # Out of contact, the rival finds out at its own sync.
+            else:
+                self._lose_claim(d, f"{task.id} lost to {holder}")
+
+    def _ground_accepts(self, drone: Drone, task: Task) -> None:
+        inspecting = drone.state == DroneState.INSPECTING
+        task.status = TaskStatus.IN_PROGRESS if inspecting else TaskStatus.ASSIGNED
+        task.assigned_drone_id = drone.id
+        task.assigned_tick = drone.claim_tick
+        task.claim_value = drone.claim_value
+
+    def _lose_claim(self, drone: Drone, reason: str) -> None:
+        """Drop a claim that lost a conflict. The flight towards it was wasted."""
+        topo = self.topology
+        assert topo is not None
+        self.state.conflicting_awards += 1
+        self.state.wasted_flight_distance += drone.distance_travelled - drone.claim_distance
+        self.state.comms_tx["event"] += topo.hops.get(drone.id, 1)
+        task_id = drone.current_task_id
+        drone_mod.clear_task(drone)
+        if drone.state in (DroneState.MOVING, DroneState.INSPECTING):
+            drone.state = DroneState.IDLE
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.TASK_ABANDONED,
+                text=f"{drone.id} dropped {task_id}: {reason}",
+            )
+        )
+
+    def _deliver_late(self, drone: Drone, report: PendingReport) -> None:
+        """An inspection done out of contact finally reaches ground."""
+        topo = self.topology
+        assert topo is not None
+        task = self.state.tasks.get(report.task_id)
+        if task is None:
+            return
+        self.state.report_delays.append(self.state.tick - report.tick)
+        self.state.comms_tx["event"] += topo.hops.get(drone.id, 1)
+        resolved = self._apply_report(
+            drone.id, task, report.report, report.tick, report.claim_tick, late=True
+        )
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.TASK_COMPLETED,
+                text=(
+                    f"{drone.id} reported {task.asset_id}, "
+                    f"{self.state.tick - report.tick} ticks late "
+                    f"(uncertainty resolved {resolved:.2f})"
+                ),
+            )
+        )
+
+    def _merge_views(self) -> None:
+        """Each component pools what its members believe is open (ADR 0013 2).
+
+        The freshest ground knowledge in the component wins: whoever synced last
+        knows of every task the others do, and which of them have been taken.
+        A member's own claim or unreported inspection is removed, so the
+        component never auctions work one of its own already has.
+        """
+        topo = self.topology
+        assert topo is not None
+        self._comp_open = {}
+        for idx, members in enumerate(topo.components):
+            drones = [self.state.drones[n] for n in sorted(members) if n != comms_mod.GROUND]
+            if idx == 0:
+                continue  # ground's members read the ledger; see _refresh_ground_views
+            views = [self._views.get(d.id, (-1, set())) for d in drones]
+            stamp = max(v[0] for v in views)
+            fresh = [v[1] for v in views if v[0] == stamp]
+            known = set(fresh[0]).intersection(*fresh[1:])
+            for d in drones:
+                if d.current_task_id is not None:
+                    known.discard(d.current_task_id)
+                for report in d.pending_reports:
+                    known.discard(report.task_id)
+            self._comp_open[idx] = known
+            for d in drones:
+                self._views[d.id] = (stamp, known)
+        self._refresh_ground_views()
+
+    def _refresh_ground_views(self) -> None:
+        """Drones ground hears leave this tick knowing its ledger, awards included."""
+        topo = self.topology
+        if topo is None:
+            return
+        ledger = {t.id for t in self.state.tasks.values() if t.status == TaskStatus.OPEN}
+        for node in topo.components[0]:
+            if node != comms_mod.GROUND:
+                self._views[node] = (self.state.tick, ledger)
+
     def _step_auction(self) -> list[Award]:
         """Collect bids and award tasks.
 
@@ -434,26 +641,62 @@ class Simulation:
         floor -> planner -> policy. A* is skipped for floor-rejected candidates,
         which is both correct and the fast path.
         """
-        open_tasks = [t for t in self.state.tasks.values() if t.status == TaskStatus.OPEN]
-        if not open_tasks:
-            self._awards_last_tick = []
-            self.state.last_awards = []
-            return []
+        leave_charger = self.config.drones.min_battery_to_leave_charger
+        all_awards: list[Award] = []
+        # One auction per comms component (ADR 0013); exactly one with comms off.
+        for candidates, open_tasks in self._auction_groups():
+            awards = self._auction_round(candidates, open_tasks, leave_charger)
+            all_awards.extend(awards)
 
-        candidates = [
+        self._awards_last_tick = all_awards
+        self.state.last_awards = all_awards
+        return all_awards
+
+    def _auction_groups(self) -> list[tuple[list[Drone], list[Task]]]:
+        """(bidders, tasks they believe open) for each group that auctions together."""
+        free = [
             d
             for d in self.state.drones.values()
             if d.is_available_to_bid() and d.current_task_id is None
         ]
-        if not candidates:
-            self._awards_last_tick = []
-            self.state.last_awards = []
-            return []
+        topo = self.topology
+        if topo is None:
+            open_tasks = [t for t in self.state.tasks.values() if t.status == TaskStatus.OPEN]
+            return [(free, open_tasks)]
+        groups: list[tuple[list[Drone], list[Task]]] = []
+        for idx, members in enumerate(topo.components):
+            bidders = [d for d in free if d.id in members]
+            if not bidders:
+                continue
+            if idx == 0:
+                open_tasks = [
+                    t for t in self.state.tasks.values() if t.status == TaskStatus.OPEN
+                ]
+            else:
+                known = self._comp_open.get(idx, set())
+                open_tasks = [t for t in self.state.tasks.values() if t.id in known]
+            groups.append((bidders, open_tasks))
+        return groups
 
+    def _comms_view(self, drone: Drone) -> tuple[frozenset[str] | None, int | None]:
+        """(component, open-task count it knows) for build_observation."""
+        topo = self.topology
+        if topo is None:
+            return None, None
+        idx = topo.index.get(drone.id)
+        if idx is None or idx == 0:
+            return topo.members(drone.id), None
+        return topo.components[idx], len(self._comp_open.get(idx, ()))
+
+    def _auction_round(
+        self, candidates: list[Drone], open_tasks: list[Task], leave_charger: float
+    ) -> list[Award]:
+        if not open_tasks or not candidates:
+            return []
         bids: list[Bid] = []
-        leave_charger = self.config.drones.min_battery_to_leave_charger
         for drone in candidates:
-            obs = build_observation(self.state, drone, self.grid.revision)
+            heard, open_count = self._comms_view(drone)
+            obs = build_observation(self.state, drone, self.grid.revision, heard, open_count)
             topping_up = drone.state == DroneState.CHARGING and drone.battery < leave_charger
             if drone.in_service_until is not None:
                 continue  # withdrawn for servicing (ADR 0012)
@@ -508,8 +751,12 @@ class Simulation:
         for award in awards:
             self._assign(award)
 
-        self._awards_last_tick = awards
-        self.state.last_awards = awards
+        if self.topology is not None:
+            # Request-response traffic: each bidder floods its bid vector, each
+            # award is flooded back (ADR 0013 §8).
+            cost = self.topology.broadcast_cost(candidates[0].id)
+            bidders = {b.drone_id for b in bids}
+            self.state.comms_tx["request"] += cost * (len(bidders) + len(awards))
         return awards
 
     def _assign(self, award: Award) -> None:
@@ -520,10 +767,14 @@ class Simulation:
         # drones. The task stays open for the next round; urgent work is exempt.
         reserve = self.commitment.reserve
         if reserve and not self._is_urgent(task):
+            # Only the drones this one can hear count towards the reserve.
+            heard = self.topology.members(drone.id) if self.topology is not None else None
             free = sum(
                 1
                 for d in self.state.drones.values()
-                if d.state == DroneState.IDLE and d.current_task_id is None
+                if d.state == DroneState.IDLE
+                and d.current_task_id is None
+                and (heard is None or d.id in heard)
             )
             if free - 1 < reserve:
                 return
@@ -533,9 +784,18 @@ class Simulation:
             # The world changed between bidding and assignment. Leave it open.
             return
 
-        task.status = TaskStatus.ASSIGNED
-        task.assigned_drone_id = drone.id
-        task.assigned_tick = self.state.tick
+        if self._ground_knows(drone):
+            task.status = TaskStatus.ASSIGNED
+            task.assigned_drone_id = drone.id
+            task.assigned_tick = self.state.tick
+            task.claim_value = award.value
+        elif self.topology is not None:
+            # Out of ground contact the award is news to this component only;
+            # ground learns of it when the drone next reaches it (ADR 0013 4).
+            self._comp_open.get(self.topology.index[drone.id], set()).discard(task.id)
+        drone.claim_value = award.value
+        drone.claim_tick = self.state.tick
+        drone.claim_distance = drone.distance_travelled
 
         drone.staging = None  # a repositioning drone drops it the moment it wins
         drone.current_task_id = task.id
@@ -546,6 +806,17 @@ class Simulation:
 
     def _is_urgent(self, task: Task) -> bool:
         return anomalies_mod.is_open(self.state, task.asset_id)
+
+    def _ground_knows(self, drone: Drone) -> bool:
+        """Whether ground hears this drone this tick. Always, with comms off."""
+        return self.topology is None or self.topology.ground_knows(drone.id)
+
+    def _knows_open(self, drone: Drone, task: Task) -> bool:
+        """Whether this drone believes the task is open (ADR 0013 2)."""
+        if self.topology is None or self.topology.ground_knows(drone.id):
+            return task.status == TaskStatus.OPEN
+        idx = self.topology.index.get(drone.id)
+        return idx is not None and task.id in self._comp_open.get(idx, ())
 
     def _step_commitment(self) -> None:
         """Re-decide the fleet's commitment settings (ADR 0011)."""
@@ -578,13 +849,19 @@ class Simulation:
         if not self.commitment.preempt:
             return
         for task in list(self.state.tasks.values()):
-            if task.status != TaskStatus.OPEN or not self._is_urgent(task):
+            if task.status != TaskStatus.OPEN and not any(
+                task.id in known for known in self._comp_open.values()
+            ):
+                continue  # nobody believes it open (with comms off: not OPEN)
+            if not self._is_urgent(task):
                 continue
             best: Drone | None = None
             best_cost = 0.0
             for drone in self.state.drones.values():
                 if drone.state != DroneState.MOVING or drone.current_task_id is None:
                     continue
+                if not self._knows_open(drone, task):
+                    continue  # it cannot be pulled for a task it never heard of
                 current = self.state.tasks.get(drone.current_task_id)
                 if current is None or self._is_urgent(current):
                     continue  # never drop urgent work for other urgent work
@@ -599,7 +876,8 @@ class Simulation:
             if best is None:
                 continue
             self._abandon(best, f"preempted for urgent {task.id}")
-            self._assign(Award(task_id=task.id, drone_id=best.id, value=0.0,
+            # An urgent claim outranks any routine bid if a conflict comes to light.
+            self._assign(Award(task_id=task.id, drone_id=best.id, value=math.inf,
                                components={"preempted": 1.0}))
             self.state.preemptions += 1
 
@@ -637,14 +915,30 @@ class Simulation:
         task = self.state.tasks.get(drone.current_task_id)
         return task.cell if task else None
 
+    def _release(self, drone: Drone, task_id: str | None, beacon: bool = False) -> None:
+        """Reopen a task this drone gives up, if ground can know it did.
+
+        Out of contact, ground keeps believing the drone holds it until the next
+        sync (ADR 0013). A grounded drone's crash beacon (`beacon`) reaches
+        ground regardless; otherwise its claim would block the task forever.
+        """
+        if task_id is None:
+            return
+        task = self.state.tasks.get(task_id)
+        if task is None or task.status not in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+            return
+        if self.topology is not None:
+            if task.assigned_drone_id != drone.id:
+                return
+            if not (beacon or self.topology.ground_knows(drone.id)):
+                return
+        task.status = TaskStatus.OPEN
+        task.assigned_drone_id = None
+        task.assigned_tick = None
+
     def _abandon(self, drone: Drone, reason: str) -> None:
         task_id = drone.current_task_id
-        if task_id is not None:
-            task = self.state.tasks.get(task_id)
-            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
-                task.status = TaskStatus.OPEN
-                task.assigned_drone_id = None
-                task.assigned_tick = None
+        self._release(drone, task_id)
         drone_mod.clear_task(drone)
         drone.state = DroneState.IDLE
         self.state.event_log.append(
@@ -688,8 +982,11 @@ class Simulation:
         # Staging cells already claimed by drones not deciding this tick.
         taken = {d.staging for d in drones if d.staging is not None and d.id not in due_ids}
         for drone in due:
+            heard, open_count = self._comms_view(drone)
             ctx = IdleContext(
-                observation=build_observation(self.state, drone, self.grid.revision),
+                observation=build_observation(
+                    self.state, drone, self.grid.revision, heard, open_count
+                ),
                 fleet=fleet,
                 repositioning=drone.staging is not None,
             )
@@ -748,7 +1045,11 @@ class Simulation:
                     else None
                 )
                 if task is not None and drone_mod.is_at(drone, task.cell):
-                    task.status = TaskStatus.IN_PROGRESS
+                    if self.topology is None or (
+                        self.topology.ground_knows(drone.id)
+                        and task.assigned_drone_id == drone.id
+                    ):
+                        task.status = TaskStatus.IN_PROGRESS
                     drone_mod.begin_inspection(drone, task.inspection_duration)
 
             elif drone.state == DroneState.INSPECTING:
@@ -773,14 +1074,19 @@ class Simulation:
             return
 
         asset = self.state.assets.get(task.asset_id)
-        if asset is not None:
-            self._report_inspection(drone, task)
-        resolved = assets_mod.record_inspection(asset, self.state.tick) if asset else 0.0
-        if asset is not None:
-            anomalies_mod.resolve(self.state, asset.id, self.state.tick)
+        report = self._sense(drone, task) if asset is not None else None
+        if not self._ground_knows(drone):
+            # Done, but ground hears of it only on reconnect (ADR 0013 5). The
+            # drone is free now; the belief reset waits for the report.
+            drone.pending_reports.append(
+                PendingReport(task.id, self.state.tick, report, drone.claim_tick)
+            )
+            drone.tasks_completed += 1
+            drone_mod.clear_task(drone)
+            drone.state = DroneState.IDLE
+            return
 
-        task.status = TaskStatus.DONE
-        task.completed_tick = self.state.tick
+        resolved = self._apply_report(drone.id, task, report, self.state.tick)
         drone.tasks_completed += 1
         drone_mod.clear_task(drone)
         drone.state = DroneState.IDLE
@@ -796,23 +1102,77 @@ class Simulation:
             )
         )
 
-    def _report_inspection(self, drone: Drone, task: Task) -> None:
-        """Sense, then run the cross-check this inspection belongs to (ADR 0012)."""
+    def _apply_report(
+        self,
+        drone_id: str,
+        task: Task,
+        report: bool | float | None,
+        done_tick: int,
+        claim_tick: int | None = None,
+        late: bool = False,
+    ) -> float:
+        """Ground learns of an inspection: belief, anomalies, cross-check, task.
+
+        Called at completion when ground hears the drone, otherwise on delivery
+        (`late`). Returns the uncertainty resolved.
+        """
+        asset = self.state.assets.get(task.asset_id)
+        duplicate = task.status == TaskStatus.DONE
+        if duplicate:
+            # Someone else's report got there first: the work was wasted.
+            self.state.duplicate_inspections += 1
+        elif asset is not None and report is not None:
+            self._settle(task, drone_id, report)
+        resolved = self._record_belief(asset, done_tick) if asset is not None else 0.0
+        if asset is not None:
+            anomalies_mod.resolve(self.state, asset.id, done_tick)
+        if duplicate:
+            return resolved
+        if late:
+            # Credit whoever actually did it; ground may have believed it open
+            # or held by a drone that lost the race.
+            task.assigned_drone_id = drone_id
+            task.assigned_tick = claim_tick
+        task.status = TaskStatus.DONE
+        task.completed_tick = done_tick
+        return resolved
+
+    def _record_belief(self, asset: Asset, done_tick: int) -> float:
+        """Reset the asset's belief to what an inspection at `done_tick` implies."""
+        now = self.state.tick
+        if done_tick == now:
+            return assets_mod.record_inspection(asset, now)
+        if asset.last_inspected_tick is not None and asset.last_inspected_tick >= done_tick:
+            return 0.0  # a newer inspection is already counted
+        if any(
+            r.asset_id == asset.id and r.resolved_tick is None and r.tick > done_tick
+            for r in self.state.anomalies
+        ):
+            return 0.0  # an alert raised since is newer news than this report
+        resolved = asset.uncertainty
+        asset.uncertainty = min(1.0, asset.uncertainty_rate * (now - done_tick))
+        asset.last_inspected_tick = done_tick
+        return resolved - asset.uncertainty
+
+    def _sense(self, drone: Drone, task: Task) -> bool | float:
+        """Draw this inspection's result now, whenever it reaches ground (ADR 0012)."""
         cfg = self.config.trust
-        report: bool | float
         if cfg.sensing == "reading":
-            report = trust_mod.read(
+            return trust_mod.read(
                 self.state, drone, task.asset_id, self.sense_rng, cfg, self.config.seed
             )
-        else:
-            report = trust_mod.inspect(self.state, drone, task.asset_id, self.sense_rng, cfg)
+        return trust_mod.inspect(self.state, drone, task.asset_id, self.sense_rng, cfg)
+
+    def _settle(self, task: Task, drone_id: str, report: bool | float) -> None:
+        """Run the cross-check this inspection belongs to (ADR 0012)."""
+        cfg = self.config.trust
         reports = self.state.crosschecks.get(task.asset_id)
         if reports is None:
             if not trust_mod.should_crosscheck(self.config.seed, task.id, cfg):
                 self._repair_if_found(task.asset_id)
                 return
             reports = self.state.crosschecks[task.asset_id] = []
-        reports.append((drone.id, report))
+        reports.append((drone_id, report))
 
         if cfg.sensing == "reading":
             verdict = trust_mod.settle_readings(reports, cfg)
@@ -883,12 +1243,7 @@ class Simulation:
 
     def _abandon_grounded(self, drone: Drone) -> None:
         task_id = drone.current_task_id
-        if task_id is not None:
-            task = self.state.tasks.get(task_id)
-            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
-                task.status = TaskStatus.OPEN
-                task.assigned_drone_id = None
-                task.assigned_tick = None
+        self._release(drone, task_id, beacon=True)
         self.state.event_log.append(
             Event(
                 tick=self.state.tick,
@@ -900,12 +1255,7 @@ class Simulation:
 
     def _force_return(self, drone: Drone, reason: str) -> None:
         task_id = drone.current_task_id
-        if task_id is not None:
-            task = self.state.tasks.get(task_id)
-            if task is not None and task.status in (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
-                task.status = TaskStatus.OPEN
-                task.assigned_drone_id = None
-                task.assigned_tick = None
+        self._release(drone, task_id)
 
         if reason in ("low_battery", "recharge"):
             self._last_recall_tick = self.state.tick

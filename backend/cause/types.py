@@ -98,8 +98,14 @@ class Drone:
     # repositioning is a way of waiting, never a commitment.
     staging: Cell | None = None
 
-    # COMMS SEAM (Step 6): unused until the range graph exists.
-    comms_range: float = 60.0
+    # The claim this drone is pursuing, as it would announce it (ADR 0013):
+    # winning bid, when it won, and odometer then. Lets ground settle a conflict
+    # it learns of late, and price the flight wasted when a claim loses.
+    claim_value: float = 0.0
+    claim_tick: int | None = None
+    claim_distance: float = 0.0
+    # Inspections finished out of ground contact, delivered on reconnect.
+    pending_reports: list[PendingReport] = field(default_factory=list)
 
     # Cumulative counters -- these feed the metrics CSV and the detail popup.
     flight_time_s: float = 0.0
@@ -122,6 +128,20 @@ class Drone:
         "is it free", so the auction can skip busy drones cheaply.
         """
         return self.state in (DroneState.IDLE, DroneState.CHARGING)
+
+
+@dataclass(frozen=True)
+class PendingReport:
+    """An inspection done but not yet known to ground (ADR 0013).
+
+    `report` is the sensed result (ADR 0012), drawn when the inspection
+    happened so the sensing stream's order does not depend on comms.
+    """
+
+    task_id: str
+    tick: int
+    report: bool | float | None
+    claim_tick: int | None
 
 
 @dataclass
@@ -171,6 +191,8 @@ class Task:
     # Drones that already inspected the asset for this cross-check: a second
     # opinion has to be independent (ADR 0012).
     exclude_drones: list[str] = field(default_factory=list)
+    # Ground's record of the assignee's winning bid, for conflicts (ADR 0013).
+    claim_value: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -216,11 +238,10 @@ class NoFlyZone:
 
 @dataclass(frozen=True)
 class BaseStation:
-    """Charging dock. Also a guaranteed-comms point (matters from Step 6)."""
+    """Charging dock. Also a guaranteed-comms point: a docked drone is synced."""
 
     id: str
     cell: Cell
-    comms_range: float = 120.0
     slots: int = 4
 
 
@@ -321,3 +342,14 @@ class SimState:
     # asset_id -> (drone_id, report): a bool under binary sensing, a reading otherwise.
     crosschecks: dict[str, list[tuple[str, bool | float]]] = field(default_factory=dict)
     verification_tasks: int = 0
+
+    # Comms (ADR 0013). All zero while comms are off.
+    comms_tx: dict[str, int] = field(
+        default_factory=lambda: {"heartbeat": 0, "event": 0, "request": 0}
+    )
+    drone_ticks: int = 0
+    out_of_contact_ticks: int = 0
+    conflicting_awards: int = 0
+    duplicate_inspections: int = 0
+    wasted_flight_distance: float = 0.0
+    report_delays: list[int] = field(default_factory=list)

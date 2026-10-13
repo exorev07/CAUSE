@@ -69,7 +69,31 @@ METRICS: dict[str, dict[str, Any]] = {
                                     "higher_is_better": False, "fmt": "{:.1f}"},
     "weighted_anomaly_response_ticks": {"label": "Anomaly response, crit.-weighted",
                                         "higher_is_better": False, "fmt": "{:.1f}"},
+    # Comms (ADR 0013). `zero_hidden`: all zero means comms were off, and a row
+    # of zeros in every other campaign's table would only be noise.
+    "comms_out_of_contact_share": {"label": "Out of ground contact", "higher_is_better": False,
+                                   "fmt": "{:.3f}", "zero_hidden": True},
+    "comms_tx_per_drone_tick": {"label": "Transmissions / drone / tick",
+                                "higher_is_better": False, "fmt": "{:.1f}",
+                                "zero_hidden": True},
+    "conflicting_awards": {"label": "Conflicting awards", "higher_is_better": False,
+                           "fmt": "{:.1f}", "zero_hidden": True},
+    "duplicate_inspections": {"label": "Duplicate inspections", "higher_is_better": False,
+                              "fmt": "{:.1f}", "zero_hidden": True},
+    "wasted_flight_distance": {"label": "Wasted flight (cells)", "higher_is_better": False,
+                               "fmt": "{:.0f}", "zero_hidden": True},
+    "mean_report_delay_ticks": {"label": "Report delay (ticks)", "higher_is_better": False,
+                                "fmt": "{:.1f}", "zero_hidden": True},
 }
+
+
+def present_metrics(df: pd.DataFrame) -> list[str]:
+    """Metrics this campaign recorded, minus the comms ones it never used."""
+    return [
+        m for m, meta in METRICS.items()
+        if m in df.columns
+        and not (meta.get("zero_hidden") and not df[m].fillna(0).ne(0).any())
+    ]
 
 # Order conditions weakest-first so tables read as a progression.
 POLICY_ORDER = [
@@ -225,7 +249,7 @@ def ci95(series: pd.Series) -> float:
 
 def aggregate(df: pd.DataFrame) -> pd.DataFrame:
     """Mean, std, CI and n per (scenario, policy) for every metric."""
-    present = [m for m in METRICS if m in df.columns]
+    present = present_metrics(df)
     grouped = df.groupby(["scenario", "policy"], observed=True)
 
     out = grouped.agg(n=("seed", "count")).reset_index()
@@ -255,6 +279,7 @@ def compare(df: pd.DataFrame, baseline: str) -> pd.DataFrame:
     from scipy import stats
 
     rows: list[dict[str, Any]] = []
+    present = set(present_metrics(df))
     for scenario, block in df.groupby("scenario", observed=True):
         base = block[block["policy"] == baseline]
         if base.empty:
@@ -263,7 +288,7 @@ def compare(df: pd.DataFrame, baseline: str) -> pd.DataFrame:
             if policy == baseline:
                 continue
             for metric, meta in METRICS.items():
-                if metric not in block.columns:
+                if metric not in present:
                     continue
                 a, b = group[metric].dropna(), base[metric].dropna()
                 if len(a) < 2 or len(b) < 2:

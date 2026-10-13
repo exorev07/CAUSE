@@ -56,7 +56,6 @@ class DroneConfig:
     # drone re-bid after ~6 points of charge and flew home again almost at once:
     # 115 recharge round trips per run in `anomaly_scarce` (Finding 19).
     min_battery_to_leave_charger: float = 60.0
-    comms_range_cells: float = 60.0  # unused until Step 6 (comms seam)
 
 
 @dataclass(frozen=True)
@@ -204,6 +203,24 @@ class TrustConfig:
 
 
 @dataclass(frozen=True)
+class CommsConfig:
+    """Range-limited links between drones and ground (ADR 0013). Off by default.
+
+    Off, every drone knows everything instantly and every earlier result
+    reproduces bit-for-bit. On with an infinite range and no dropout it must
+    reproduce them too; that is the test of the code path.
+    """
+
+    enabled: bool = False
+    # One symmetric range for drone-drone and drone-base links. A base that
+    # out-reaches its drones (120 cells) covers the whole 200-cell map and no
+    # drone is ever out of contact (Finding 28), which would hide the effect.
+    range_cells: float = 60.0
+    dropout: float = 0.0  # per link per tick, decided by hash (comms.link_up)
+    relay: bool = True  # False: drones talk to a base directly or not at all
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -230,6 +247,7 @@ class SimConfig:
     idle: IdleConfig = field(default_factory=IdleConfig)
     commitment: CommitmentConfig = field(default_factory=CommitmentConfig)
     trust: TrustConfig = field(default_factory=TrustConfig)
+    comms: CommsConfig = field(default_factory=CommsConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

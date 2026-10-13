@@ -63,7 +63,11 @@ def is_open(state: SimState, asset_id: str) -> bool:
 
 
 def resolve(state: SimState, asset_id: str, tick: int) -> None:
-    """An inspection of this asset answers every anomaly still open on it."""
+    """An inspection of this asset answers every anomaly still open on it.
+
+    `tick` is when the inspection happened. A report delivered late (ADR 0013)
+    cannot answer an anomaly raised after the inspection it carries.
+    """
     for record in state.anomalies:
-        if record.asset_id == asset_id and record.resolved_tick is None:
+        if record.asset_id == asset_id and record.resolved_tick is None and record.tick <= tick:
             record.resolved_tick = tick

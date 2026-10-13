@@ -82,20 +82,26 @@ Order matters and is deliberate:
 1. **Belief / environment** — apply queued commands, step weather, grow asset uncertainty, spawn anomalies;
    spawn hidden defects, start scheduled drone faults, return serviced drones (ADR 0012)
 2. **Task generation** — info-value threshold crossings become tasks; expire stale ones
+2a. **Comms** (ADR 0013, off by default) — build the range/dropout graph; ground syncs with
+   every drone it can reach (late reports in, abandoned claims reopened, conflicting claims
+   settled: higher bid keeps it); each component pools what its members believe is open
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011)
-3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`
+3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`,
+   once per comms component over the tasks it believes open (one component with comms off)
    (a drone still topping up on the charger, below `min_battery_to_leave_charger`, bids on
    urgent work only: Finding 19)
    (a routine award that would eat into the reserve is refused; urgent work never is)
 3b. **Preempt** — if on, an urgent task nobody idle took may pull the nearest drone off
-   routine work; sortie floor first, the routine task reopened
+   routine work; sortie floor first, the routine task reopened. Only a drone that knows the task
+3c. **Comms views** — drones ground hears leave the tick knowing its ledger, this tick's awards included
 4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
    (repositioning drones included)
 4b. **Idle** — reposition floor → `idle_policy.decide()` → the sim executes the option.
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
 5. **Movement** — advance along path, update heading
-6. **Execution** — arrival → inspecting → completion resets asset uncertainty. With trust on, the
+6. **Execution** — arrival → inspecting → completion resets asset uncertainty (out of ground
+   contact, the result is sensed now but queued, and resets ground's belief on delivery). With trust on, the
    drone first *reports*: a faulty sensor may miss a defect (a false clear); a cross-checked
    inspection requests an independent verification task, and a settled check moves trust
    scores and can raise a maintenance alert or withdraw the drone for servicing
@@ -127,6 +133,8 @@ Breaking any of these is a bug, not a style preference:
 4. **The safety floor is checked before the policy, never after.** See above.
    This holds for every seam: `may_reposition()` runs before an idle
    decision, and `check_sortie()` before any preemption takes effect.
+   **No safety decision takes a comms input**: return, recall, the floor and the
+   wind check are per-drone, so a drone out of contact still gets home (ADR 0013).
 5. **All randomness goes through `state.rng`** (or an explicitly passed
    `np.random.Generator`). No bare `random.*`, no implicit global seeding —
    reproducibility is a paper requirement.
@@ -142,6 +150,8 @@ Breaking any of these is a bug, not a style preference:
    on the policy, so sensing draws must never touch the shared stream; the world
    (assets, anomalies, defects, weather) stays identical across policies. Which
    inspections are cross-checked is a stable hash, not a draw. ADR 0012.
+   **Comms dropout is a hash too** (`comms.link_up`): whether a link fails at a
+   tick must not depend on where the policy flew the drones. ADR 0013.
 6. **Bid `components` are always populated.** They are the explainability panel
    and the paper's interpretability section; keeping them is free.
 7. **The backend owns the coordinate transform.** The frontend never converts
@@ -155,7 +165,6 @@ first.
 
 | Stub | Where | Lands in |
 |---|---|---|
-| Comms unfiltered | `build_observation()` returns everything | Step 6 |
 | `ReservationTable.is_free()` always `True` | `grid.py` | Step 6 |
 | Altitude flat (`layers == 1`) | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Bundles of size ≤ 1 | `Drone.bundle` | Step 6 |
