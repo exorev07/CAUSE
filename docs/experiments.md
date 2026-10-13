@@ -149,6 +149,13 @@ Metrics worth knowing beyond latency and completion: `mean_risk_exposure`
 500-tick warm-up), `weighted_anomaly_response_ticks` (time from an anomaly to the
 next inspection of its asset, weighted by criticality) and `preemptions`.
 
+`final_mean_uncertainty_taskable` is computed by `analyze.py`, not the sim: final
+uncertainty over only the assets the system can task on its own. About 13% of
+assets have criticality below `generation_threshold` and are inspected only on a
+manager flag, so they sit at 1.0 and inflate the plain mean by 0.08–0.09
+(Finding 27). Use the taskable figure for any absolute uncertainty number; NaN
+means a run where those assets could not be shown to be saturated.
+
 **Every figure is generated, never hand-drawn.** Re-run the campaign, re-run
 `analyze.py`, and the numbers and plots update together.
 
