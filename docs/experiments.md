@@ -48,6 +48,8 @@ plus command log fully determines it.
 | `robustness.yaml` | 420 | does preemption's gain hold as anomaly rate, spike size, fleet size and load change? (Finding 21) |
 | `trust.yaml` | 640 | trust conditions × 0–3 faulty drones, yes/no defect reports (Finding 23, negative) |
 | `trust_readings.yaml` | 1120 | measured readings (ADR 0012 §10): the 10% layer ladder plus a 3/5/10/20% cross-check sweep, 0–3 faulty drones |
+| `shock.yaml` | 120 | recovery after a whole-map or regional shock (Finding 26). Analyse with `recovery.py`, below |
+| `comms.yaml` | 540 | range-limited comms (ADR 0013): R = 80/60/40/25, 20% dropout, relay off, in `nominal` and `anomaly` (Finding 30; `data/runs/comms/` is current, `comms_v1/` predates the lost-link fix and is not citable). Analyse with `--baseline nearest` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:
@@ -143,6 +145,18 @@ Into `data/runs/<name>/analysis/`:
 `trust.update_trust`, `trust.maintenance_pull`. Trust metrics: `false_clears`
 (primary), `mean_time_to_flag_ticks`, `faulty_flagged`, `false_alerts`,
 `weighted_defect_exposure_ticks` (secondary), `verification_tasks` (the cost).
+
+**Comms conditions** (ADR 0013) are `CommsConfig` overrides, off by default:
+`comms.enabled`, `comms.range_cells` (one range for drone–drone and drone–base
+links), `comms.dropout` (per link per tick, a hash, so identical across
+policies) and `comms.relay`. With an unbounded range, comms on reproduces comms
+off exactly. Comms metrics: `comms_out_of_contact_share`,
+`comms_tx_{heartbeat,event,request}` and `comms_tx_per_drone_tick` (overhead),
+`conflicting_awards`, `duplicate_inspections`, `wasted_flight_distance`,
+`late_reports`, `mean_report_delay_ticks`, `reports_undelivered`. `analyze.py`
+leaves them out of the tables when they are all zero, i.e. comms were off.
+Belief metrics measure **ground's** belief, so a late report raises uncertainty;
+task latency is still creation → physical completion.
 
 Metrics worth knowing beyond latency and completion: `mean_risk_exposure`
 (criticality × uncertainty averaged over assets and steady-state ticks, after a
