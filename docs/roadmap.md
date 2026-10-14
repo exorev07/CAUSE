@@ -15,8 +15,8 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Plan gaps: comms layer done (ADR 0013, Findings 28–30); reservations only if time allows; see PROGRESS.md item 7; paper draft last |
-| **Last completed** | Measured-reading trust built + campaign (Finding 25) |
+| **Current step** | Step 6 remainder (decided 2026-10-14): space-time reservations + collision rate next, then 2.5D only if that goes smoothly; CBBA bundles to Future Work. See PROGRESS.md item 7; paper draft last |
+| **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
 
@@ -45,10 +45,30 @@ claims.
 | 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
-| 6 | Real CBBA (bundles + consensus), comms layer, 2.5D altitude, reservations | |
+| 6 | Comms layer **done**; reservations + collision rate **next**; 2.5D altitude conditional; CBBA bundles **Future Work** | in progress |
 | 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
 | 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | campaign done (Finding 25); badge left |
 | 9 | Full experiment campaign + paper draft | |
+
+**Step 6 scope (decided 2026-10-14).** Neither 2.5D nor CBBA is a novelty
+claim (ADR 0005), and about six weeks remain with the paper unwritten, so:
+
+1. **Space-time reservations + collision rate** (est. ~1 day of sessions plus a
+   campaign). Completes the evaluation metric list in `Initial-Plan.md`.
+   ADR first.
+2. **2.5D altitude**, only if (1) goes smoothly (est. 1–2 more days). It needs
+   reservations to mean anything: without conflicts there is nothing for a
+   second layer to resolve. Touches the planner (vertical edges,
+   `drain_climb`), layered no-fly zones, the climb/wait/detour choice, level
+   approach for inspection, and the dashboard (schema change, frontend).
+3. **CBBA bundles → Future Work** (est. 3–4 days, highest risk). Bundle
+   construction, a sortie floor over whole bundles, and commitment semantics
+   for bundles. Consensus would add little here, because comms deliver
+   within a component instantly (ADR 0013), so in-component consensus is
+   already exact. Greedy stays the auction (ADR 0001).
+
+Budget half a day plus a rerun per layer for an operational defect: every
+layer so far has surfaced one (Findings 12, 19, 29).
 
 Step 5 deliberately precedes Step 7: having a real baseline results table before
 RL work starts is what de-risks the paper. It was taken out of order ahead of
@@ -141,9 +161,9 @@ is additive rather than a refactor.
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
 | Trust scores | `trust.py` (built, ADR 0012); `TrustConfig` off by default | Step 8 |
 | Comms range / dropout | `comms.py` + `Simulation._step_comms` | **done** (ADR 0013) |
-| Space-time reservations | `ReservationTable.is_free()` | Step 6 |
-| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6 |
-| Task bundles | `Drone.bundle` | Step 6 |
+| Space-time reservations | `ReservationTable` (table exists; planner checks it only when given a `drone_id`, and the sim never reserves) | **Step 6, next** |
+| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6, only after reservations |
+| Task bundles (CBBA) | `Drone.bundle` | **Future Work** (decided 2026-10-14) |
 | Bid explainability panel | `Bid.components` | **done in Step 3** |
 | Maintenance alerts | built (ADR 0012); dashboard badge still to do (frontend) | Step 8 |
 | Two-tier coarse/fine grid knowledge | — | **likely Future Work** (ADR 0005) |
