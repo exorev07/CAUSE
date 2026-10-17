@@ -11,10 +11,65 @@ expire constantly; see grid.ReservationTable for why.
 from __future__ import annotations
 
 import heapq
+import math
 from dataclasses import dataclass
 
 from .grid import Grid, ReservationTable
 from .types import Cell
+
+# A timed-search state: a cell and its tick slot, or None past the window.
+Node = tuple[Cell, int | None]
+
+
+def occupancy(t0: float, t1: float) -> range:
+    """Tick slots [k, k + 1) that the time interval [t0, t1] overlaps.
+
+    The one rule both the timed search and the sim's reservations use (ADR 0014
+    §2). A span that ends exactly on a slot boundary does not claim the next slot.
+    """
+    first = math.floor(t0)
+    return range(first, max(first + 1, math.ceil(t1)))
+
+
+def route_slots(
+    pos: tuple[float, float, int],
+    cells: list[Cell],
+    start_time: float,
+    speed: float,
+    horizon: float,
+    previous: Cell | None = None,
+    wait_left: float = 0.0,
+) -> set[tuple[Cell, int]]:
+    """Every (cell, slot) a drone at `pos` flying `cells` occupies before `horizon`.
+
+    Each leg is split at its midpoint: the drone is in the cell it leaves for the
+    first half and in the cell it enters for the second. A waypoint equal to the
+    one before it (`previous` for the first) is one tick of hovering, the rule
+    `drone.advance` flies; `wait_left` is what remains of a hover under way.
+    """
+    x, y, layer = pos
+    here: Cell = (int(round(x)), int(round(y)), layer)
+    t = start_time
+    out: set[tuple[Cell, int]] = set()
+    for i, cell in enumerate(cells):
+        if t >= horizon:
+            break
+        if cell == previous:
+            hover = wait_left if i == 0 and wait_left > 0.0 else 1.0
+            spans = [(cell, t, t + hover)]
+            t += hover
+        else:
+            t1 = t + math.hypot(cell[0] - x, cell[1] - y) / speed
+            mid = (t + t1) / 2
+            spans = [(here, t, mid), (cell, mid, t1)]
+            t = t1
+            x, y = float(cell[0]), float(cell[1])
+        previous = here = cell
+        for c, a, b in spans:
+            for slot in occupancy(a, b):
+                if slot < horizon:
+                    out.add((c, slot))
+    return out
 
 
 @dataclass(frozen=True)
@@ -66,44 +121,165 @@ class PathPlanner:
     def invalidate_cache(self) -> None:
         self._cache.clear()
 
-    def plan(
-        self,
-        start: Cell,
-        goal: Cell,
-        *,
-        drone_id: str | None = None,
-        start_time: int = 0,
-        max_expansions: int = 20000,
-    ) -> Path | None:
+    def plan(self, start: Cell, goal: Cell, *, max_expansions: int = 20000) -> Path | None:
         """Cheapest route from `start` to `goal`, or None if unreachable.
 
-        Returns a Path whose `cells` excludes `start` and ends at `goal`.
+        Returns a Path whose `cells` excludes `start` and ends at `goal`. Ignores
+        reservations: this is what bids are priced on (ADR 0014 §4).
         """
         # Drop the memo whenever the world changed under us.
         if self._cache_revision != self.grid.revision:
             self._cache.clear()
             self._cache_revision = self.grid.revision
 
-        # Only cache plain queries: reservation-aware ones depend on start_time
-        # and on who is asking, so they are not interchangeable.
-        cacheable = drone_id is None
         key = (start, goal)
-        if cacheable and key in self._cache:
+        if key in self._cache:
             return self._cache[key]
-
-        result = self._search(start, goal, drone_id, start_time, max_expansions)
-        if cacheable:
-            self._cache[key] = result
+        result = self._search(start, goal, max_expansions)
+        self._cache[key] = result
         return result
 
-    def _search(
+    def plan_timed(
         self,
         start: Cell,
         goal: Cell,
-        drone_id: str | None,
-        start_time: int,
-        max_expansions: int,
+        *,
+        drone_id: str,
+        start_time: float,
+        speed: float,
+        window: int,
+        max_waits: int,
+        wait_cost: float = 1.0,
+        visible: frozenset[str] | None = None,
+        exempt: frozenset[Cell] = frozenset(),
+        max_expansions: int = 20000,
     ) -> Path | None:
+        """Route that avoids other drones' reservations for the next `window` ticks.
+
+        Windowed cooperative A* (Silver 2005): states are (cell, tick slot) inside
+        the window, so the search can hover (a repeated cell in `cells`, one tick
+        each, at most `max_waits`), and plain cells past it. Occupancy follows
+        `occupancy()`, the same rule the sim reserves with, so what the search
+        avoids and what the table holds cannot drift apart. `exempt` cells (the
+        base pads) are never checked. Not cached: the answer depends on who asks
+        and when. With `window <= 0` this is exactly `plan()`.
+        """
+        if window <= 0 or self.reservations is None:
+            return self.plan(start, goal, max_expansions=max_expansions)
+        grid = self.grid
+        table = self.reservations
+        start = grid.clamp(start)
+        goal = grid.clamp(goal)
+        if start == goal:
+            return Path(cells=[], cost=0.0)
+        if grid.is_blocked(goal):
+            return None
+        horizon = start_time + window
+
+        def free(cell: Cell, t0: float, t1: float) -> bool:
+            if cell in exempt:
+                return True
+            for slot in occupancy(t0, t1):
+                if slot >= horizon:
+                    return True
+                if not table.is_free(cell, slot, drone_id, visible):
+                    return False
+            return True
+
+        def key(cell: Cell, t: float) -> Node:
+            return (cell, math.floor(t) if t < horizon else None)
+
+        # Fail fast when the goal is held through every slot the drone could
+        # reach it in (someone is hovering on it): otherwise the search would
+        # exhaust the window, and `max_expansions`, finding that out.
+        earliest = start_time + octile_distance(start, goal) / speed
+        if goal not in exempt and earliest + max_waits + 1 < horizon:
+            first = math.floor(earliest)
+            if all(
+                not table.is_free(goal, slot, drone_id, visible)
+                for slot in range(first, first + max_waits + 2)
+            ):
+                return None
+
+        start_key = key(start, start_time)
+        # node -> (distance flown, time, waits used, parent)
+        info: dict[Node, tuple[float, float, int, Node | None]] = {
+            start_key: (0.0, start_time, 0, None)
+        }
+        g_score: dict[Node, float] = {start_key: 0.0}
+        open_heap: list[tuple[float, int, Node]] = [
+            (octile_distance(start, goal), 0, start_key)
+        ]
+        closed: set[Node] = set()
+        seq = 0
+        expansions = 0
+
+        while open_heap:
+            _, _, node = heapq.heappop(open_heap)
+            if node in closed:
+                continue
+            cell = node[0]
+            dist, t, waits, _ = info[node]
+            if cell == goal:
+                return self._reconstruct_timed(info, node, dist)
+            closed.add(node)
+            expansions += 1
+            if expansions > max_expansions:
+                return None
+            g = g_score[node]
+            in_window = t < horizon
+            # The cell this drone arrived from, looking past any hovers. Inside
+            # the window it may not step straight back there: pacing to and fro
+            # would burn time until a held slot fell past the window, dodging
+            # both the claim and the cap on waits. Hovering is the way to wait.
+            came = info[node][3]
+            while came is not None and came[0] == cell:
+                came = info[came][3]
+            back = came[0] if came is not None else None
+
+            moves: list[tuple[Cell, float, float, int]] = []  # cell, g, dist, waits
+            for neighbor, step_cost in grid.neighbors(cell):
+                t1 = t + step_cost / speed
+                if in_window:
+                    if neighbor == back:
+                        continue
+                    mid = (t + t1) / 2
+                    # Leaving the start cell is always allowed: a drone cannot be
+                    # anywhere else, and a claim on its own cell cannot be dodged.
+                    if node != start_key and not free(cell, t, mid):
+                        continue
+                    if not free(neighbor, mid, t1):
+                        continue
+                moves.append((neighbor, g + step_cost, dist + step_cost, waits))
+            if in_window and waits < max_waits and free(cell, t, t + 1.0):
+                moves.append((cell, g + wait_cost, dist, waits + 1))
+
+            for neighbor, tentative, new_dist, new_waits in moves:
+                t1 = t + 1.0 if neighbor == cell else t + (new_dist - dist) / speed
+                nkey = key(neighbor, t1)
+                if nkey in closed or tentative >= g_score.get(nkey, math.inf):
+                    continue
+                g_score[nkey] = tentative
+                info[nkey] = (new_dist, t1, new_waits, node)
+                seq += 1
+                heapq.heappush(
+                    open_heap, (tentative + octile_distance(neighbor, goal), seq, nkey)
+                )
+        return None
+
+    @staticmethod
+    def _reconstruct_timed(
+        info: dict[Node, tuple[float, float, int, Node | None]], node: Node, cost: float
+    ) -> Path:
+        cells: list[Cell] = []
+        current: Node | None = node
+        while current is not None:
+            cells.append(current[0])
+            current = info[current][3]
+        cells.reverse()
+        return Path(cells=cells[1:], cost=cost)  # drop the start cell
+
+    def _search(self, start: Cell, goal: Cell, max_expansions: int) -> Path | None:
         grid = self.grid
         start = grid.clamp(start)
         goal = grid.clamp(goal)
@@ -139,11 +315,6 @@ class PathPlanner:
             for neighbor, step_cost in grid.neighbors(current):
                 if neighbor in closed:
                     continue
-
-                if self.reservations is not None and drone_id is not None:
-                    arrival = start_time + steps + 1
-                    if not self.reservations.is_free(neighbor, arrival, drone_id):
-                        continue
 
                 tentative = g_score[current] + step_cost
                 if tentative < g_score.get(neighbor, float("inf")):

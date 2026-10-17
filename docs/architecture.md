@@ -41,8 +41,9 @@ conflict resolution are deliberately classical.
 |---|---|
 | `config.py` | Every tunable + the seed. One run = one `SimConfig` + a command log. |
 | `types.py` | Domain dataclasses and `StrEnum`s. Pure data. |
-| `grid.py` | Occupancy, no-fly zones, cell↔lat/lon transform, `ReservationTable`. |
-| `planner.py` | A* over the grid; returns real route cost for route-aware bidding. |
+| `grid.py` | Occupancy, no-fly zones, cell↔lat/lon transform, `ReservationTable` ((cell, tick slot) → holders). ADR 0014. |
+| `planner.py` | A* over the grid; returns real route cost for route-aware bidding. `plan_timed()`: windowed cooperative A* with hovering, and `route_slots()`, the one occupancy rule search and reservations share. ADR 0014. |
+| `separation.py` | Loss-of-separation metric: closest approach within each tick, events by location. Read-only, always on. ADR 0014. |
 | `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
 | `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
@@ -87,6 +88,10 @@ Order matters and is deliberate:
    settled: higher bid keeps it); each component pools what its members believe is open
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011)
+2c. **Reservations** (ADR 0014, off by default) — each drone, in id order, rolls its
+   (cell, slot) claims forward over the window; a route that now clashes with a claim it can
+   see (its comms component) is replanned around it. Bids stay on the plain planner; every
+   route a drone is *given* (award, replan, staging, lost-link, return) is reserved at once
 3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`,
    once per comms component over the tasks it believes open (one component with comms off)
    (a drone still topping up on the charger, below `min_battery_to_leave_charger`, bids on
@@ -100,12 +105,13 @@ Order matters and is deliberate:
 4b. **Idle** — reposition floor → lost-link return (comms on: a stranded idle drone heads for
    the nearest base) → `idle_policy.decide()` → the sim executes the option.
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
-5. **Movement** — advance along path, update heading
+5. **Movement** — advance along path, update heading; a repeated waypoint is one tick of hover
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty (out of ground
    contact, the result is sensed now but queued, and resets ground's belief on delivery). With trust on, the
    drone first *reports*: a faulty sensor may miss a defect (a false clear); a cross-checked
    inspection requests an independent verification task, and a settled check moves trust
    scores and can raise a maintenance alert or withdraw the drone for servicing
+6b. **Separation** — score this tick's motion for loss of separation (read-only)
 7. **Battery & safety** — drain, forced return, grounding, recharge; an idle drone
    that cannot afford a half-map sortie docks rather than waiting (Finding 12)
 8. **Metrics** — one CSV row per tick
@@ -139,6 +145,8 @@ Breaking any of these is a bug, not a style preference:
    decision, and `check_sortie()` before any preemption takes effect.
    **No safety decision takes a comms input**: return, recall, the floor and the
    wind check are per-drone, so a drone out of contact still gets home (ADR 0013).
+   **Reservations never refuse a flight**: with no reserved route a drone flies the
+   plain one, and a returning drone may detour but never hover (ADR 0014).
 5. **All randomness goes through `state.rng`** (or an explicitly passed
    `np.random.Generator`). No bare `random.*`, no implicit global seeding —
    reproducibility is a paper requirement.
@@ -169,7 +177,6 @@ first.
 
 | Stub | Where | Lands in |
 |---|---|---|
-| `ReservationTable.is_free()` always `True` | `grid.py` | Step 6 |
 | Altitude flat (`layers == 1`) | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Bundles of size ≤ 1 | `Drone.bundle` | Step 6 |
 | Weather is a scripted series | `weather.py` | stays scripted — see ADR 0006 |

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import math
 
-from cause.config import GridConfig
+from cause import drone as drone_mod
+from cause.config import DroneConfig, GridConfig
 from cause.grid import Grid, ReservationTable
-from cause.planner import PathPlanner, octile_distance
-from cause.types import NoFlyZone
+from cause.planner import PathPlanner, occupancy, octile_distance, route_slots
+from cause.types import Drone, DroneState, NoFlyZone
 
 
 def make_grid(width: int = 20, height: int = 20, layers: int = 1) -> Grid:
@@ -143,23 +144,121 @@ def test_cache_is_invalidated_when_grid_changes() -> None:
     assert second.cost > first.cost  # a stale cached path would fail this
 
 
-def test_reservations_are_respected_when_drone_id_given() -> None:
+def corridor() -> tuple[Grid, ReservationTable, PathPlanner]:
+    """A single-file corridor along y = 5: no way round, only waiting."""
     grid = make_grid()
-    reservations = ReservationTable()
-    planner = PathPlanner(grid, reservations)
-
-    # Wall off a single-file corridor, then reserve it at the arrival times.
     grid.add_obstacle_rect(0, 0, 20, 4)
     grid.add_obstacle_rect(0, 6, 20, 20)
-    for t in range(1, 12):
-        reservations.reserve((t, 5, 0), t, "other-drone")
+    reservations = ReservationTable()
+    return grid, reservations, PathPlanner(grid, reservations)
 
-    blocked = planner.plan((0, 5, 0), (11, 5, 0), drone_id="me", start_time=0)
-    assert blocked is None
 
+def timed(planner: PathPlanner, start, goal, drone_id: str = "me", **kw):
+    args = {"start_time": 0, "speed": 1.0, "window": 20, "max_waits": 5} | kw
+    return planner.plan_timed(start, goal, drone_id=drone_id, **args)
+
+
+def test_a_cell_held_for_the_whole_window_blocks_the_corridor() -> None:
+    _, reservations, planner = corridor()
+    for slot in range(0, 30):
+        reservations.reserve((5, 5, 0), slot, "other-drone")
+    assert timed(planner, (0, 5, 0), (11, 5, 0)) is None
     # The drone holding the reservations is not blocked by its own claims.
-    allowed = planner.plan((0, 5, 0), (11, 5, 0), drone_id="other-drone", start_time=0)
-    assert allowed is not None
+    assert timed(planner, (0, 5, 0), (11, 5, 0), drone_id="other-drone") is not None
+
+
+def test_the_search_hovers_rather_than_fly_into_a_held_slot() -> None:
+    _, reservations, planner = corridor()
+    for slot in range(0, 4):
+        reservations.reserve((3, 5, 0), slot, "other-drone")
+    path = timed(planner, (0, 5, 0), (6, 5, 0))
+    assert path is not None
+    flown_cells = [(0, 5, 0), *path.cells]
+    hovers = sum(a == b for a, b in zip(flown_cells, flown_cells[1:], strict=False))
+    assert hovers >= 1
+    # Whatever it chose, the route it will fly never enters a slot it was refused.
+    flown = route_slots((0.0, 5.0, 0), path.cells, 0, 1.0, 20, previous=(0, 5, 0))
+    assert not any(cell == (3, 5, 0) and slot < 4 for cell, slot in flown)
+    assert math.isclose(path.cost, 6.0)  # hovering is not distance flown
+
+
+def test_claims_of_drones_out_of_earshot_are_invisible() -> None:
+    _, reservations, planner = corridor()
+    for slot in range(0, 30):
+        reservations.reserve((5, 5, 0), slot, "far-drone")
+    assert timed(planner, (0, 5, 0), (11, 5, 0), visible=frozenset({"me"})) is not None
+    assert timed(planner, (0, 5, 0), (11, 5, 0), visible=frozenset({"me", "far-drone"})) is None
+
+
+def test_waits_are_capped_and_claims_past_the_window_are_ignored() -> None:
+    _, reservations, planner = corridor()
+    for slot in range(0, 8):
+        reservations.reserve((2, 5, 0), slot, "other-drone")
+    # Eight held slots need more than the five waits allowed.
+    assert timed(planner, (0, 5, 0), (6, 5, 0)) is None
+    assert timed(planner, (0, 5, 0), (6, 5, 0), max_waits=10) is not None
+    # With a 1-tick window the far claims are not searched at all.
+    assert timed(planner, (0, 5, 0), (6, 5, 0), window=1) is not None
+
+
+def test_timed_search_with_no_claims_costs_what_plain_a_star_does() -> None:
+    grid = make_grid()
+    grid.add_obstacle_rect(8, 0, 10, 15)
+    planner = PathPlanner(grid, ReservationTable())
+    plain = planner.plan((0, 0, 0), (19, 3, 0))
+    reserved = timed(planner, (0, 0, 0), (19, 3, 0))
+    assert plain is not None and reserved is not None
+    assert math.isclose(plain.cost, reserved.cost)
+
+
+def test_a_zero_window_is_exactly_the_plain_planner() -> None:
+    _, reservations, planner = corridor()
+    reservations.reserve((3, 5, 0), 2, "other-drone")
+    assert timed(planner, (0, 5, 0), (9, 5, 0), window=0) == planner.plan((0, 5, 0), (9, 5, 0))
+
+
+def test_slots_follow_ticks_not_steps() -> None:
+    """At speed 2 a drone covers two cells a tick, so cell 4 is reached in slot 1."""
+    cells = [(1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0)]
+    slots = route_slots((0.0, 0.0, 0), cells, 0, 2.0, 20, previous=(0, 0, 0))
+    assert ((0, 0, 0), 0) in slots
+    assert ((4, 0, 0), 1) in slots
+    assert not any(slot >= 2 for _, slot in slots)
+    # A repeated waypoint is one tick of hovering, pushing the rest back a slot.
+    hover = route_slots((0.0, 0.0, 0), [(1, 0, 0), (1, 0, 0), (2, 0, 0)], 0, 2.0, 20,
+                        previous=(0, 0, 0))
+    assert ((1, 0, 0), 1) in hover
+    assert ((2, 0, 0), 1) in hover
+
+
+def test_occupancy_slots_are_half_open() -> None:
+    assert list(occupancy(0.0, 0.5)) == [0]
+    assert list(occupancy(0.5, 1.0)) == [0]  # ending on a boundary claims no more
+    assert list(occupancy(0.75, 1.25)) == [0, 1]
+
+
+def test_a_drone_hovers_one_tick_on_a_repeated_waypoint() -> None:
+    """The movement model flies exactly the schedule route_slots reserves."""
+    drone = Drone(id="d", pos=(0.0, 0.0, 0), home_base=(0, 0, 0), speed=2.0,
+                  state=DroneState.MOVING)
+    drone_mod.assign_path(drone, [(1, 0, 0), (1, 0, 0), (2, 0, 0)])
+    drone_mod.advance(drone, 1.0, DroneConfig())
+    # Half a tick to reach (1, 0), then half of the one-tick hover.
+    assert drone.pos[:2] == (1.0, 0.0)
+    drone_mod.advance(drone, 1.0, DroneConfig())
+    # The other half of the hover, then half a tick to (2, 0).
+    assert drone.pos[:2] == (2.0, 0.0)
+
+
+def test_a_plain_route_never_hovers_even_when_rounding_reaches_the_next_cell() -> None:
+    """Off-mode bit-identity: wait-ness is fixed at planning, not read off rounding."""
+    drone = Drone(id="d", pos=(0.0, 0.0, 0), home_base=(0, 0, 0), speed=0.6,
+                  state=DroneState.MOVING)
+    drone_mod.assign_path(drone, [(1, 0, 0), (2, 0, 0)])
+    drone_mod.advance(drone, 1.0, DroneConfig())  # x = 0.6 rounds to cell (1, 0)
+    assert drone.cell == (1, 0, 0)
+    drone_mod.advance(drone, 1.0, DroneConfig())
+    assert math.isclose(drone.pos[0], 1.2)
 
 
 def test_vertical_edges_exist_only_in_multilayer_grids() -> None:

@@ -56,12 +56,15 @@ from .bidding.safety import SafetyFloor
 from .config import SimConfig
 from .grid import Grid, ReservationTable
 from .metrics import MetricsLogger
-from .planner import PathPlanner
+from .planner import Path as Route
+from .planner import PathPlanner, route_slots
+from .separation import SeparationTracker, is_airborne
 from .types import (
     Asset,
     Award,
     BaseStation,
     Bid,
+    Cell,
     Drone,
     DroneState,
     Event,
@@ -331,6 +334,16 @@ class Simulation:
         # Drones flying the lost-link procedure (ADR 0013, Finding 29).
         self._lost_link: set[str] = set()
 
+        # Reservations and separation (ADR 0014). Pads are never reserved or
+        # checked: a base has several, and landing slots are out of scope.
+        self._pads: frozenset[Cell] = frozenset(b.cell for b in base_stations)
+        self.separation = SeparationTracker(
+            self.config.reservations.separation_cells,
+            [b.cell for b in base_stations],
+            [a.cell for a in self.state.assets.values()],
+        )
+        self._pos_before: dict[str, tuple[float, float]] = {}
+
     # -- setup ------------------------------------------------------------
 
     def _schedule_faults(self) -> None:
@@ -417,6 +430,7 @@ class Simulation:
         self._step_task_generation()        # 2
         self._step_comms()                  # 2a
         self._step_commitment()             # 2b
+        self._step_reservations()           # 2c
         awards = self._step_auction()       # 3
         self._step_preempt()                # 3b
         self._refresh_ground_views()        # 3c
@@ -424,6 +438,7 @@ class Simulation:
         self._step_idle()                   # 4b
         self._step_movement(dt)             # 5
         self._step_execution()              # 6
+        self._step_separation()             # 6b
         self._step_battery(dt)              # 7
         self.metrics.log_tick(self.state, len(awards))  # 8
         # 9 (broadcast) is the server's job, not the simulation's.
@@ -781,7 +796,7 @@ class Simulation:
             if free - 1 < reserve:
                 return
 
-        path = self.planner.plan(drone.cell, task.cell)
+        path = self._fly_route(drone, task.cell)
         if path is None:
             # The world changed between bidding and assignment. Leave it open.
             return
@@ -805,6 +820,7 @@ class Simulation:
         drone.state = DroneState.MOVING
         drone.grid_rev_seen = self.grid.revision
         drone_mod.assign_path(drone, path.cells)
+        self._reserve_now(drone)
 
     def _is_urgent(self, task: Task) -> bool:
         return anomalies_mod.is_open(self.state, task.asset_id)
@@ -897,7 +913,7 @@ class Simulation:
             if target is None:
                 continue
 
-            path = self.planner.plan(drone.cell, target)
+            path = self._fly_route(drone, target)
             if path is None and repositioning:
                 drone_mod.stop_reposition(drone)  # nothing to abandon; wait here
                 continue
@@ -906,6 +922,7 @@ class Simulation:
                 self._abandon(drone, "unreachable after map change")
                 continue
             drone_mod.assign_path(drone, path.cells)
+            self._reserve_now(drone)
 
     def _target_cell(self, drone: Drone) -> tuple[int, int, int] | None:
         if drone.state == DroneState.RETURNING:
@@ -1033,12 +1050,13 @@ class Simulation:
             )
             if drone.id in self._lost_link and drone.staging == target:
                 continue  # already on its way
-            path = self.planner.plan(drone.cell, target)
+            path = self._fly_route(drone, target)
             if path is None:
                 rest.append(drone)
                 continue
             drone.grid_rev_seen = self.grid.revision
             drone_mod.start_reposition(drone, target, path.cells)
+            self._reserve_now(drone)
             self._lost_link.add(drone.id)
         return rest
 
@@ -1053,12 +1071,13 @@ class Simulation:
             return
         if drone.staging == asset.cell and drone.path_index < len(drone.path):
             return  # already on its way; a replan would only churn path_rev
-        path = self.planner.plan(drone.cell, asset.cell)
+        path = self._fly_route(drone, asset.cell)
         if path is None:
             drone_mod.stop_reposition(drone)
             return
         drone.grid_rev_seen = self.grid.revision
         drone_mod.start_reposition(drone, asset.cell, path.cells)
+        self._reserve_now(drone)
 
     def _fleet_energy(self) -> FleetEnergy:
         drones = list(self.state.drones.values())
@@ -1076,7 +1095,166 @@ class Simulation:
             recharges_recent=len(self._recharge_ticks),
         )
 
+    # -- reservations (ADR 0014) --------------------------------------------
+
+    def _reserving(self) -> bool:
+        cfg = self.config.reservations
+        return cfg.enabled and cfg.window_ticks > 0
+
+    def _visible(self, drone: Drone) -> frozenset[str] | None:
+        """Whose reservations this drone hears: its comms component, or everyone."""
+        return self.topology.members(drone.id) if self.topology is not None else None
+
+    def _fly_route(self, drone: Drone, goal: Cell) -> Route | None:
+        """The route a drone will actually fly to `goal`, from where it is now.
+
+        Reservations off, this is the plain route, exactly as before. On, it is
+        the windowed reserved route, and when none exists the plain one: the
+        table may cost a detour or a hover but never refuses a flight, so it can
+        never block a return home (ADR 0014 §5). A returning drone may detour
+        but not hover, so waiting cannot eat into the battery it is going home
+        to save.
+        """
+        plain = self.planner.plan(drone.cell, goal)
+        if plain is None or not self._reserving():
+            return plain
+        cfg = self.config.reservations
+        timed = self.planner.plan_timed(
+            drone.cell,
+            goal,
+            drone_id=drone.id,
+            # Positions now are where tick - 1 left them; this tick's movement
+            # fills slot tick - 1. See _step_reservations.
+            start_time=self.state.tick - 1,
+            speed=drone.speed,
+            window=cfg.window_ticks,
+            max_waits=0 if drone.state == DroneState.RETURNING else cfg.max_wait_ticks,
+            wait_cost=cfg.wait_cost,
+            visible=self._visible(drone),
+            exempt=self._pads,
+        )
+        if timed is None:
+            self.state.reservation_failures += 1
+            return plain
+        self.state.reservation_detour += max(0.0, timed.cost - plain.cost)
+        previous: Cell = drone.cell
+        for cell in timed.cells:
+            if cell == previous:
+                self.state.reservation_waits += 1
+            previous = cell
+        return timed
+
+    def _claims(
+        self, drone: Drone, now: int, horizon: int
+    ) -> tuple[set[tuple[Cell, int]], set[tuple[Cell, int]]]:
+        """(route, hold): the (cell, slot) pairs a drone occupies before `horizon`.
+
+        A drone on the ground claims nothing. One with route left claims along
+        it (`route`), then holds the cell it ends in, where it will inspect or
+        hover (`hold`). One inspecting or hovering holds its cell for the rest of
+        the window. The split matters for replanning: a clash on the route can be
+        flown around, a clash on the destination cannot.
+        """
+        route: set[tuple[Cell, int]] = set()
+        if not is_airborne(drone, self.separation.pads):
+            return route, set()
+        end = drone.cell
+        hold_from = now
+        until = horizon
+        if drone.state == DroneState.INSPECTING:
+            until = min(horizon, now + max(1, drone.inspect_ticks_left))
+        elif drone.path_index < len(drone.path):
+            remaining = drone.path[drone.path_index :]
+            route = route_slots(
+                drone.pos,
+                remaining,
+                now,
+                drone.speed,
+                horizon,
+                previous=drone_mod.previous_waypoint(drone),
+                wait_left=drone.wait_left,
+            )
+            route = {(c, s) for c, s in route if c not in self._pads}
+            if drone.state == DroneState.RETURNING:
+                return route, set()  # it lands on a pad, which is never held
+            end = remaining[-1]
+            hold_from = max((slot for c, slot in route if c == end), default=horizon)
+        if end in self._pads:
+            return route, set()
+        return route, {(end, slot) for slot in range(hold_from, until)}
+
+    def _publish(self, drone: Drone, now: int, horizon: int) -> None:
+        self.reservations.release_drone(drone.id)
+        route, hold = self._claims(drone, now, horizon)
+        for cell, slot in route | hold:
+            self.reservations.reserve(cell, slot, drone.id)
+
+    def _reserve_now(self, drone: Drone) -> None:
+        """Publish a drone's claims at once, so drones planning later this tick see them."""
+        if not self._reserving():
+            return
+        now = self.state.tick - 1
+        self._publish(drone, now, now + self.config.reservations.window_ticks)
+
+    def _step_reservations(self) -> None:
+        """Roll every drone's claims forward one tick, and replan any that clash.
+
+        Slot k is the motion of tick k + 1, so at this point in tick T (before
+        movement) the drones stand at time T - 1. Drones go in id order. Each
+        drops its old claims and recomputes them over the window. If they now
+        clash with a claim it can see (the window grew into someone's route, or
+        a drone it could not hear has come into its component), it replans
+        around them. That makes priority first come, first served: whoever held
+        a slot first keeps it. Off, this does nothing at all.
+        """
+        if not self._reserving():
+            return
+        table = self.reservations
+        now = self.state.tick - 1
+        horizon = now + self.config.reservations.window_ticks
+        table.expire_before(now)
+        for drone_id in sorted(self.state.drones):
+            drone = self.state.drones[drone_id]
+            table.release_drone(drone_id)
+            route, _ = self._claims(drone, now, horizon)
+            visible = self._visible(drone)
+            # A claim on the destination cannot be flown around (someone is
+            # hovering on the asset), so only clashes on the way count.
+            goal = drone.path[-1] if drone.path else None
+            if any(
+                c != goal and not table.is_free(c, s, drone_id, visible) for c, s in route
+            ):
+                target = self._target_cell(drone) or drone.path[-1]
+                counters = (
+                    self.state.reservation_failures,
+                    self.state.reservation_detour,
+                    self.state.reservation_waits,
+                )
+                path = self._fly_route(drone, target)
+                # Only a different route counts. If the search found nothing
+                # better, the drone keeps its route rather than replanning the
+                # same one every tick, and the attempt is not counted.
+                if path is not None and path.cells != drone.path[drone.path_index :]:
+                    drone_mod.assign_path(drone, path.cells)
+                    self.state.reservation_replans += 1
+                else:
+                    (
+                        self.state.reservation_failures,
+                        self.state.reservation_detour,
+                        self.state.reservation_waits,
+                    ) = counters
+            self._publish(drone, now, horizon)
+        self.state.reservation_entries += len(table)
+
+    def _step_separation(self) -> None:
+        """Score this tick's motion for loss of separation. Read-only."""
+        topo = self.topology
+        self.separation.observe(
+            self.state, self._pos_before, topo.index.get if topo is not None else None
+        )
+
     def _step_movement(self, dt: float) -> None:
+        self._pos_before = {d.id: (d.pos[0], d.pos[1]) for d in self.state.drones.values()}
         for drone in self.state.drones.values():
             arrived = drone_mod.advance(drone, dt, self.config.drones)
             if arrived and drone_mod.is_repositioning(drone):
@@ -1308,8 +1486,9 @@ class Simulation:
             self._recharge_ticks.append(self.state.tick)
         drone_mod.clear_task(drone)
         drone.state = DroneState.RETURNING
-        path = self.planner.plan(drone.cell, drone.home_base)
+        path = self._fly_route(drone, drone.home_base)
         drone_mod.assign_path(drone, path.cells if path else [])
+        self._reserve_now(drone)
 
         self.state.event_log.append(
             Event(

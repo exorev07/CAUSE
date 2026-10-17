@@ -340,3 +340,47 @@ rather than picked for a likely pass.
   just before re-reservation. A waiting drone stays MOVING and pays `drain_move`,
   so five waits cost 0.06 battery points (0.4 in `energy_scarce`), which is
   negligible against the floor's margin. The gate's route-lifetime check (§7) can shorten the window.
+
+## Implementation notes (2026-10-15)
+
+Choices made while building it that the sections above did not settle:
+
+- **One rolling step instead of per-site hooks.** Step 2c (`_step_reservations`)
+  goes through the drones in id order. Each drops its claims, recomputes them
+  over the window from its current path, and reserves them. That one step
+  covers the rolling window, inspection holds, hovering drones and cleanup of
+  dropped routes. §3's "re-reserve at half-window" became "re-reserve every
+  tick", which is simpler and cheap (≤ 10 drones × ~40 entries).
+- **Replan on clash, first come first served.** If a drone's recomputed
+  *route* claims clash with a claim it can see, it replans. A clash on its
+  *destination* (someone hovering on the asset) cannot be flown around, so it
+  does not trigger a replan. Only a different route counts as a replan,
+  so a drone whose search finds nothing better keeps its route instead of
+  churning `path_rev`. This is also §6's replan-on-contact: a drone that comes
+  into a component sees the new claims at its next 2c.
+- **Every route a drone is given is reserved at once** (`_reserve_now`: award,
+  replan, staging, lost-link, forced return), so drones planning later in the
+  same tick see it. Bids and preemption's candidate pricing stay on the plain,
+  cached planner.
+- **Waits are repeated waypoints.** `drone.advance` hovers one tick on a
+  waypoint equal to the one before it. Whether the first waypoint is a hover
+  is fixed when the route is planned (`Drone.path_origin`), never read off
+  the drone's rounded position. Otherwise a plain route would hover whenever
+  rounding moved a drone into its next cell early, and reservations-off would
+  stop reproducing.
+- **A slot is the motion of one tick.** Slot k is the interval [k, k + 1),
+  which the movement step of tick k + 1 flies. Search, claims and the table
+  all use `planner.occupancy()` / `route_slots()`, so they cannot disagree.
+- **A returning drone never hovers** (`max_waits = 0`), at any battery level.
+  This is simpler and stricter than §5's threshold. Detours in an open map are
+  a few cells.
+- **Multiple holders per slot.** Out of contact, two drones can both claim one
+  slot. The table keeps both, and each is blind to the other through
+  `visible`. With comms off, everyone is visible.
+- **Invisible conflicts** are tagged by comms component at the tick of the
+  conflict, not at plan time. That is cheaper, and the same in practice, given
+  re-reservation every tick.
+- **Pads** (base cells) are never claimed or checked, as §1 exempts them.
+- **Off is untouched.** `_step_reservations` and `_reserve_now` return at once,
+  `_fly_route` returns the plain route, and the separation tracker only reads
+  positions. Tested: `window_ticks = 0` reproduces off exactly.

@@ -59,6 +59,18 @@ def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
 
     while remaining > 0.0 and drone.path_index < len(drone.path):
         target = drone.path[drone.path_index]
+        if is_wait(drone, drone.path_index):
+            # Hover for one tick of the time budget, then move on. The schedule
+            # the reservation was made against (planner.route_slots) assumes this.
+            if drone.wait_left <= 0.0:
+                drone.wait_left = 1.0
+            used = min(remaining / drone.speed, drone.wait_left)
+            drone.wait_left -= used
+            remaining -= used * drone.speed
+            if drone.wait_left <= 1e-9:
+                drone.wait_left = 0.0
+                drone.path_index += 1
+            continue
         tx, ty, tlayer = float(target[0]), float(target[1]), target[2]
         dx, dy = tx - x, ty - y
         distance = math.hypot(dx, dy)
@@ -90,6 +102,23 @@ def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
 
     drone.pos = (x, y, layer)
     return drone.path_index >= len(drone.path)
+
+
+def is_wait(drone: Drone, index: int) -> bool:
+    """Whether waypoint `index` is a hover: it repeats the waypoint before it.
+
+    For the first waypoint, "before it" is the cell the path was planned from. A
+    plain A* route never repeats a cell, so this is only ever true on reserved
+    routes.
+    """
+    previous = drone.path[index - 1] if index > 0 else drone.path_origin
+    return drone.path[index] == previous
+
+
+def previous_waypoint(drone: Drone) -> Cell | None:
+    """The waypoint before the current one: what `is_wait` compares against."""
+    i = drone.path_index
+    return drone.path[i - 1] if i > 0 else drone.path_origin
 
 
 def apply_battery(drone: Drone, dt: float, config: DroneConfig) -> None:
@@ -125,6 +154,8 @@ def assign_path(drone: Drone, path: list[tuple[int, int, int]]) -> None:
     drone.path = list(path)
     drone.path_index = 0
     drone.path_rev += 1
+    drone.wait_left = 0.0
+    drone.path_origin = drone.cell  # every caller plans from drone.cell, then assigns
 
 
 def clear_task(drone: Drone) -> None:

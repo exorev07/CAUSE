@@ -154,32 +154,63 @@ class Grid:
 
 
 class ReservationTable:
-    """Space-time reservations: (cell, time) -> drone that claimed it.
+    """Space-time reservations: (cell, tick slot) -> drones that claimed it (ADR 0014).
 
-    STUB until Step 6. Deliberately a real class with the final interface, so
-    cooperative deconfliction becomes an implementation of `is_free` rather than
-    a new concept threaded through the planner.
+    Slot `k` is the time interval [k, k + 1). Kept out of the Grid on purpose:
+    reservations expire constantly, while the grid persists. Baking time into the
+    graph would need one copy of it per timestep, which is why A* checks this
+    table during search instead.
 
-    Kept out of the Grid on purpose: reservations expire constantly, while the
-    grid persists. Baking time into the graph would need one copy of it per
-    timestep, which is why A* checks this table during search instead.
+    A slot can have several holders. With comms on, two drones that cannot hear
+    each other can both claim it, and that is exactly the conflict the separation
+    metric should then see. `visible` limits whose claims a drone can see.
     """
 
     def __init__(self) -> None:
-        self._table: dict[tuple[Cell, int], str] = {}
+        # Bucketed by slot, so expiring the past is a pop rather than a rebuild.
+        self._slots: dict[int, dict[Cell, set[str]]] = {}
+        self._by_drone: dict[str, set[tuple[Cell, int]]] = {}
 
-    def is_free(self, cell: Cell, time: int, drone_id: str) -> bool:
-        holder = self._table.get((cell, time))
-        return holder is None or holder == drone_id
+    def is_free(
+        self,
+        cell: Cell,
+        time: int,
+        drone_id: str,
+        visible: frozenset[str] | None = None,
+    ) -> bool:
+        """Whether no *other* drone that `drone_id` can see holds this slot."""
+        bucket = self._slots.get(time)
+        if bucket is None:
+            return True
+        holders = bucket.get(cell)
+        if not holders:
+            return True
+        return all(
+            h == drone_id or (visible is not None and h not in visible) for h in holders
+        )
 
     def reserve(self, cell: Cell, time: int, drone_id: str) -> None:
-        self._table[(cell, time)] = drone_id
+        self._slots.setdefault(time, {}).setdefault(cell, set()).add(drone_id)
+        self._by_drone.setdefault(drone_id, set()).add((cell, time))
 
     def release_drone(self, drone_id: str) -> None:
-        self._table = {k: v for k, v in self._table.items() if v != drone_id}
+        for cell, time in self._by_drone.pop(drone_id, ()):
+            bucket = self._slots.get(time)
+            if bucket is None:
+                continue
+            holders = bucket.get(cell)
+            if holders is not None:
+                holders.discard(drone_id)
+                if not holders:
+                    del bucket[cell]
 
     def expire_before(self, time: int) -> None:
-        self._table = {k: v for k, v in self._table.items() if k[1] >= time}
+        for slot in [k for k in self._slots if k < time]:
+            for cell, holders in self._slots.pop(slot).items():
+                for h in holders:
+                    keys = self._by_drone.get(h)
+                    if keys is not None:
+                        keys.discard((cell, slot))
 
     def __len__(self) -> int:
-        return len(self._table)
+        return sum(len(keys) for keys in self._by_drone.values())

@@ -221,6 +221,28 @@ class CommsConfig:
 
 
 @dataclass(frozen=True)
+class ReservationConfig:
+    """Space-time reservations (ADR 0014). Off by default.
+
+    Off, every earlier result reproduces bit-for-bit. On with `window_ticks = 0`
+    it must reproduce them too; that is the test of the code path. The
+    separation metric is measured either way: it only reads positions.
+    """
+
+    enabled: bool = False
+    # Look-ahead that is reserved and searched in (cell, tick) space. 20 ticks is
+    # 40 cells at speed 2; routes live a median 35-77 ticks (Finding 31), so the
+    # window is not reserving routes that will not be flown.
+    window_ticks: int = 20
+    max_wait_ticks: int = 5  # per plan; waiting drains at the moving rate
+    wait_cost: float = 1.0  # search cost of one tick of hovering, in cells
+    # Loss of separation: closest approach within a tick below this. One cell is
+    # the planning resolution, so a finer threshold would score what the table
+    # cannot see (ADR 0014, "Thresholds and why").
+    separation_cells: float = 1.0
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -248,6 +270,7 @@ class SimConfig:
     commitment: CommitmentConfig = field(default_factory=CommitmentConfig)
     trust: TrustConfig = field(default_factory=TrustConfig)
     comms: CommsConfig = field(default_factory=CommsConfig)
+    reservations: ReservationConfig = field(default_factory=ReservationConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

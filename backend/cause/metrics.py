@@ -157,6 +157,36 @@ def comms_summary(state: SimState) -> dict[str, Any]:
     }
 
 
+def separation_summary(state: SimState) -> dict[str, Any]:
+    """Loss of separation and what reservations cost (ADR 0014)."""
+    airborne = state.airborne_ticks
+    where = state.separation_where
+    return {
+        "separation_events": state.separation_events,
+        "separation_events_per_1k": (
+            round(1000 * state.separation_events / airborne, 4) if airborne else 0.0
+        ),
+        "separation_events_tight": state.separation_events_tight,
+        "separation_events_loose": state.separation_events_loose,
+        "separation_pair_ticks": state.separation_pair_ticks,
+        "separation_base_zone": where["base_zone"],
+        "separation_asset": where["asset"],
+        "separation_en_route": where["en_route"],
+        "separation_invisible": state.separation_invisible,
+        "vertex_conflicts": state.vertex_conflicts,
+        "swap_conflicts": state.swap_conflicts,
+        "airborne_drone_ticks": airborne,
+        "reservation_failures": state.reservation_failures,
+        "reservation_replans": state.reservation_replans,
+        "reservation_waits": state.reservation_waits,
+        "reservation_detour": round(state.reservation_detour, 4),
+        # Heartbeat payload: (cell, slot) entries a flying drone carries per tick.
+        "reservation_entries_per_drone_tick": (
+            round(state.reservation_entries / airborne, 4) if airborne else 0.0
+        ),
+    }
+
+
 def trust_summary(state: SimState) -> dict[str, Any]:
     """Defects, false clears and maintenance alerts (ADR 0012).
 
@@ -373,6 +403,7 @@ class MetricsLogger:
             if state.assets
             else 0.0,
             **comms_summary(state),
+            **separation_summary(state),
         }
 
     def finalise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:

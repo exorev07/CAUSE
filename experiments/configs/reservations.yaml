@@ -1,0 +1,42 @@
+# Space-time reservations (ADR 0014 §8): do they cut loss of separation, at what
+# cost, and do they survive comms loss?
+#
+#   python experiments/run_experiment.py --config experiments/configs/reservations.yaml --jobs 4
+#   python experiments/analyze.py --runs data/runs/reservations --baseline nearest
+#
+# The gate (Finding 31) fixed the fleet at 10 drones and put the conflicts in
+# `anomaly` (~12 a run, 74% at assets); `nominal` has 1-3 a run, too few to show
+# a reduction, so it is here for H2 (cost) only. Comms arms are R = 40 with 20%
+# dropout (ADR 0013's breakdown range) and R = 25 (stress, reported only). Trust
+# is off so the layers are not confounded.
+#
+# Pre-registered (ADR 0014 §8), comparing each `_res` scenario with its twin:
+#   H1a  comms off, `anomaly`: vertex + swap conflicts fall >= 95% (else a bug)
+#   H1b  comms off, `anomaly`: separation events fall >= 70%, p < 0.05 (paired)
+#   H2   comms off: completion within 1 point, mean latency up <= 5%, groundings
+#        not up at all (both scenarios)
+#   H3   `anomaly_r40_drop`: the event reduction is >= half its comms-off size
+# 10 seeds; any cell the paper quotes is re-run at 20.
+
+name: reservations
+policies: [nearest, urgency+preempt]
+seeds: 10
+ticks: 4000
+
+define_scenarios:
+  nominal_res:          {base: nominal, overrides: {reservations.enabled: true}}
+  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true}}
+  anomaly_r40_drop:     {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2}}
+  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true}}
+  anomaly_r25:          {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25}}
+  anomaly_r25_res:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25, reservations.enabled: true}}
+
+scenarios:
+  - nominal
+  - nominal_res
+  - anomaly
+  - anomaly_res
+  - anomaly_r40_drop
+  - anomaly_r40_drop_res
+  - anomaly_r25
+  - anomaly_r25_res

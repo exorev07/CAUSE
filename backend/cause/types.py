@@ -91,6 +91,13 @@ class Drone:
     path: list[Cell] = field(default_factory=list)
     path_index: int = 0
     path_rev: int = 0  # bumped on replan; lets the client cache paths
+    # Ticks of hover left on the current wait waypoint (ADR 0014): a waypoint
+    # repeating the previous one means "hold here one tick". Only reservations
+    # produce those, so with them off this stays 0.
+    wait_left: float = 0.0
+    # The cell the current path was planned from. Fixed at assignment, so whether
+    # the first waypoint is a hover never depends on where rounding puts the drone.
+    path_origin: Cell | None = None
     grid_rev_seen: int = 0  # last grid revision this drone planned against
 
     # Where an IDLE drone is repositioning to, chosen by the idle policy (ADR
@@ -353,3 +360,22 @@ class SimState:
     duplicate_inspections: int = 0
     wasted_flight_distance: float = 0.0
     report_delays: list[int] = field(default_factory=list)
+
+    # Separation (ADR 0014 §1), measured with reservations on or off.
+    airborne_ticks: int = 0
+    separation_events: int = 0  # at the configured threshold
+    separation_events_tight: int = 0  # at half of it
+    separation_events_loose: int = 0  # at twice it
+    separation_pair_ticks: int = 0
+    separation_where: dict[str, int] = field(
+        default_factory=lambda: {"base_zone": 0, "asset": 0, "en_route": 0}
+    )
+    separation_invisible: int = 0  # the pair was in different comms components
+    vertex_conflicts: int = 0  # same cell at end of tick, in pair-ticks
+    swap_conflicts: int = 0
+    # Reservations (ADR 0014). All zero while they are off.
+    reservation_failures: int = 0  # no reserved route found: flew the plain one
+    reservation_replans: int = 0  # a held route clashed with a claim it could see
+    reservation_waits: int = 0  # hover ticks planned into routes
+    reservation_detour: float = 0.0  # reserved minus plain route length, summed
+    reservation_entries: int = 0  # table size summed over ticks (heartbeat payload)
