@@ -70,6 +70,7 @@ conflict resolution are deliberately classical.
 | `experiments/run_experiment.py` | Campaign runner: `(policy, scenario, seed)` triples, parallel and resumable. Owns `SCENARIOS`. |
 | `experiments/analyze.py` | Runs → `results.csv`, markdown + LaTeX tables, Welch t-tests, figures. |
 | `experiments/configs/*.yaml` | Campaign definitions. `baselines.yaml` is the paper's table. |
+| `experiments/rl/` | PPO over the commitment seam (ADR 0015): gym env, calibration gate, training, numpy export, pre-registered scoring. Needs the `rl` extra; the sim and tests do not. |
 | `frontend/src/` | React + Vite + Leaflet dashboard. `types.ts` mirrors `schema.py`. |
 | `data/runs/` | Run output. **Gitignored** — regenerate from a config, never commit. |
 
@@ -87,7 +88,8 @@ Order matters and is deliberate:
    every drone it can reach (late reports in, abandoned claims reopened, conflicting claims
    settled: higher bid keeps it); each component pools what its members believe is open
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
-   settings from fleet-level signals (ADR 0011)
+   settings from fleet-level signals (ADR 0011). `tick()` is `begin_tick()` (1–2a), this step,
+   then `finish_tick()` (2c–8); the RL env calls the same three pieces so it can stop here
 2c. **Reservations** (ADR 0014, off by default) — each drone, in id order, rolls its
    (cell, slot) claims forward over the window; a route that now clashes with a claim it can
    see (its comms component) is replanned around it. Bids stay on the plain planner; every

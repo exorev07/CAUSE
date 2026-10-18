@@ -38,6 +38,7 @@ from .bidding.commitment import (
     CommitmentContext,
     CommitmentPolicy,
     EnergySwitchPolicy,
+    LearnedCommitmentPolicy,
     NoCommitmentPolicy,
     PreemptPolicy,
     PreemptReservePolicy,
@@ -103,6 +104,8 @@ COMMITMENT_POLICIES: dict[str, type] = {
     "preempt": PreemptPolicy,
     "preempt_reserve": PreemptReservePolicy,
     "energy_switch": EnergySwitchPolicy,
+    # PPO, exported to numpy (ADR 0015). Needs a weights file to build.
+    "learned": LearnedCommitmentPolicy,
 }
 
 # Window over which the fleet's drain rate is measured for idle decisions.
@@ -148,7 +151,10 @@ def build_idle_policy(name: str, config: SimConfig) -> IdlePolicy:
 
 
 def build_commitment_policy(name: str, config: SimConfig) -> CommitmentPolicy:
-    return COMMITMENT_POLICIES[name]()
+    policy_cls = COMMITMENT_POLICIES[name]
+    if policy_cls is LearnedCommitmentPolicy:
+        return LearnedCommitmentPolicy.load(config.drones.count)
+    return policy_cls()
 
 
 def build_policy(name: str, config: SimConfig) -> BidPolicy:
@@ -420,16 +426,29 @@ class Simulation:
 
     def tick(self) -> None:
         """Advance the world one step. The order here is the architecture."""
-        if self.state.paused:
+        if not self.begin_tick():
             return
+        self._step_commitment()             # 2b
+        self.finish_tick()
 
+    # The tick is split around step 2b so the RL environment can stop exactly
+    # where the simulation consults the commitment policy, hand the context to
+    # the learner, and resume with its answer (experiments/rl). tick() is the
+    # only other caller, so the order cannot diverge between the two.
+
+    def begin_tick(self) -> bool:
+        """Steps 1-2a. False, and nothing advanced, while paused."""
+        if self.state.paused:
+            return False
         self.state.tick += 1
-        dt = self.config.dt
-
-        self._step_environment(dt)          # 1
+        self._step_environment(self.config.dt)  # 1
         self._step_task_generation()        # 2
         self._step_comms()                  # 2a
-        self._step_commitment()             # 2b
+        return True
+
+    def finish_tick(self) -> None:
+        """Steps 2c-8, under whatever `self.commitment` now holds."""
+        dt = self.config.dt
         self._step_reservations()           # 2c
         awards = self._step_auction()       # 3
         self._step_preempt()                # 3b
@@ -838,13 +857,22 @@ class Simulation:
 
     def _step_commitment(self) -> None:
         """Re-decide the fleet's commitment settings (ADR 0011)."""
+        ctx = self.commitment_context()
+        if ctx is not None:
+            self.commitment = self.commitment_policy.decide(ctx)
+
+    def commitment_context(self) -> CommitmentContext | None:
+        """The context for this tick's commitment decision, or None between decisions.
+
+        Call once per tick, at step 2b: it also ages the recharge window.
+        """
         window = self.config.commitment.recharge_window
         while self._recharge_ticks and self._recharge_ticks[0] <= self.state.tick - window:
             self._recharge_ticks.popleft()
         if self.state.tick % self.config.commitment.decision_every != 1:
-            return  # tick 1 is the first decision, then every decision_every
+            return None  # tick 1 is the first decision, then every decision_every
         open_tasks = [t for t in self.state.tasks.values() if t.status == TaskStatus.OPEN]
-        ctx = CommitmentContext(
+        return CommitmentContext(
             tick=self.state.tick,
             fleet=self._fleet_energy(),
             open_tasks=len(open_tasks),
@@ -856,7 +884,6 @@ class Simulation:
             ),
             recharges_recent=len(self._recharge_ticks),
         )
-        self.commitment = self.commitment_policy.decide(ctx)
 
     def _step_preempt(self) -> None:
         """Pull a drone off routine work for an urgent task nobody idle took.

@@ -1,6 +1,6 @@
 # 0015 — Claim #1: the commitment study is the core; PPO is a bounded check
 
-**Status:** accepted 2026-10-18 (Ekansh chose option C+) · **Date:** 2026-10-18 · **Amends:** ADR 0011 (framing and schedule; its PPO design stands) and so ADR 0005, claim #1
+**Status:** accepted 2026-10-18 (Ekansh chose option C+); **carried out 2026-10-18: PPO matches `energy_switch` (Finding 33), the tuning round unused** · **Date:** 2026-10-18 · **Amends:** ADR 0011 (framing and schedule; its PPO design stands) and so ADR 0005, claim #1
 
 ## Context
 

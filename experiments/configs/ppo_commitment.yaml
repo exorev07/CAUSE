@@ -1,0 +1,52 @@
+# The bounded PPO check (ADR 0015): does a learned commitment policy beat the
+# `energy_switch` hand rule without being told the regime?
+#
+#   python experiments/run_experiment.py --config experiments/configs/ppo_commitment.yaml --jobs 4
+#   python experiments/analyze.py --runs data/runs/ppo_commitment --baseline urgency+energy_switch
+#   python experiments/rl/score_ppo.py --runs data/runs/ppo_commitment
+#
+# `urgency+learned` loads experiments/rl/commitment_ppo.npz (override with
+# CAUSE_COMMITMENT_WEIGHTS). Pre-registered in docs/paper/notes.md before the
+# first training run finished. Seeds 1-20; training used seeds >= 100000.
+
+name: ppo_commitment
+policies:
+  - urgency
+  - urgency+preempt
+  - urgency+preempt_reserve
+  - urgency+energy_switch
+  - urgency+learned
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  # Inside the training box, but combinations no named scenario covers.
+  anomaly_scarce_saturated:
+    base: anomaly
+    overrides: {drones.drain_move: 0.08, drones.charge_rate: 0.3}
+  anomaly_scarce_sparse:
+    base: anomaly_scarce
+    overrides: {drones.count: 5}
+  # At the edges of the training box.
+  anomaly_rate_02: {base: anomaly, overrides: {anomalies.rate: 0.02}}
+  anomaly_fleet_15: {base: anomaly, overrides: {drones.count: 15}}
+  # Outside it: spike size was never varied in training.
+  anomaly_spike_low:
+    base: anomaly
+    overrides: {anomalies.magnitude_min: 0.2, anomalies.magnitude_max: 0.5}
+  anomaly_scarce_spike_high:
+    base: anomaly_scarce
+    overrides: {anomalies.magnitude_min: 0.6, anomalies.magnitude_max: 1.0}
+
+# The first four are the mixed-regime set the primary test averages over.
+scenarios:
+  - anomaly
+  - anomaly_spare
+  - anomaly_sparse
+  - anomaly_scarce
+  - anomaly_scarce_saturated
+  - anomaly_scarce_sparse
+  - anomaly_rate_02
+  - anomaly_fleet_15
+  - anomaly_spike_low
+  - anomaly_scarce_spike_high

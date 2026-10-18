@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core; PPO is a 3-day bounded check, 2026-10-19 to 10-21. In parallel: 20-seed reruns, paper skeleton |
+| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core. **PPO bounded check done 2026-10-18** (Finding 33: matches `energy_switch`; the permitted tuning round was not used). Next: 20-seed reruns, paper skeleton |
 | **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -46,7 +46,7 @@ claims.
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles **Future Work** | done |
-| 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
+| 7 | **Learned commitment policy** — seam, campaign, gym env, PPO (ADRs 0011, 0015) | **done** (Finding 33: matched result) |
 | 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | campaign done (Finding 25); badge left |
 | 9 | Full experiment campaign + paper draft | |
 
@@ -149,6 +149,12 @@ Work order for Step 7:
 5. **Decided 2026-10-18 (ADR 0015, option C+):** the study is claim #1's core;
    PPO is one bounded check (gym env over the commitment action, 3 working days,
    hard stop 2026-10-21), reported whatever the outcome.
+6. ~~PPO bounded check~~ (2026-10-18, a day early, finished inside the box):
+   env, gates, pre-registration, two 800k-step seeds, 1 000-run campaign
+   (`data/runs/ppo_commitment*/`). **Matches `energy_switch`** on the
+   mixed-regime average (+0.29% / −0.53%, n.s.); weaker at the fleet-size
+   edge. The one permitted tuning round was deliberately not used
+   (Finding 33).
 
 ## Deferred items → the seam that supports them
 

@@ -93,7 +93,27 @@ means exactly what it meant in every earlier campaign.
 | `preempt` | 0 | on |
 | `preempt_reserve` | 1 | on |
 | `energy_switch` | 1 while recharge trips are frequent, else 0 | on |
-| `learned` | *(Step 7)* chosen from load and energy signals | |
+| `learned` | PPO (ADR 0015), chosen every 25 ticks from the `CommitmentContext` | learned |
+
+`learned` loads `experiments/rl/commitment_ppo.npz`, a numpy export of the PPO
+actor, run greedily; set `CAUSE_COMMITMENT_WEIGHTS` to evaluate other weights.
+It needs no torch.
+
+### Training and scoring the learned policy
+
+Needs the `rl` extra (`gymnasium`, `stable-baselines3`, `torch`):
+
+```bash
+python experiments/rl/calibrate.py --seeds 3 --jobs 4     # gates: fidelity, scale, alignment
+python experiments/rl/train_ppo.py --name run1 --steps 800000 --envs 4   # ~8 h
+cp data/rl/run1/commitment_ppo.npz experiments/rl/commitment_ppo.npz
+python experiments/run_experiment.py --config experiments/configs/ppo_commitment.yaml --jobs 8
+python experiments/rl/score_ppo.py --runs data/runs/ppo_commitment
+```
+
+Training output (checkpoints, tensorboard, `episodes.jsonl`) goes to the
+gitignored `data/rl/`. `score_ppo.py` applies the tests pre-registered in
+`docs/paper/notes.md` (2026-10-18); the result is Finding 33.
 
 ## Scenarios
 

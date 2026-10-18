@@ -19,8 +19,13 @@ in, no `SimState`, no randomness at decision time (ADR 0007).
 
 from __future__ import annotations
 
+import math
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, runtime_checkable
+
+import numpy as np
 
 from .idle import FleetEnergy
 
@@ -101,3 +106,97 @@ class EnergySwitchPolicy:
     def decide(self, ctx: CommitmentContext) -> Commitment:
         scarce = ctx.recharges_recent >= self.recharges
         return Commitment(reserve=1 if scarce else 0, preempt=True)
+
+
+# --------------------------------------------------------------------------- #
+# The learned policy (ADR 0015): PPO over these six settings, run greedily.
+# --------------------------------------------------------------------------- #
+
+# Index = the learner's discrete action. Preempt stays in on purpose: a policy
+# that does not learn "on" is broken (ADR 0015 2), which makes it a free check.
+ACTIONS: tuple[Commitment, ...] = tuple(
+    Commitment(reserve=r, preempt=p) for r in (0, 1, 2) for p in (False, True)
+)
+
+FEATURES = (
+    "mean_battery",
+    "min_battery",
+    "charging_share",
+    "since_recall",
+    "drain_per_drone",
+    "recharges_per_drone",
+    "open_per_drone",
+    "open_urgent",
+    "idle_share",
+    "fleet_size",
+)
+
+# Repo-relative default; CAUSE_COMMITMENT_WEIGHTS overrides it, so a campaign
+# can evaluate a different training run without a code change.
+DEFAULT_WEIGHTS = (
+    Path(__file__).resolve().parents[3] / "experiments" / "rl" / "commitment_ppo.npz"
+)
+
+
+def commitment_features(ctx: CommitmentContext, drones: int) -> np.ndarray:
+    """The learner's observation: the context, made independent of fleet size.
+
+    Training randomises the fleet from 5 to 15 drones, so counts are per drone.
+    Nothing here names the regime; telling scarce energy from load is the
+    policy's job (ADR 0011). The fleet size is known to any ground station.
+    """
+    n = max(drones, 1)
+    f = ctx.fleet
+    return np.array(
+        [
+            f.mean_battery / 100.0,
+            f.min_battery / 100.0,
+            f.charging / n,
+            min(f.ticks_since_recall, 2000) / 2000.0,
+            f.drain_per_tick / n / 0.05,
+            ctx.recharges_recent / n,
+            math.log1p(ctx.open_tasks / n),
+            math.log1p(ctx.open_urgent),
+            ctx.idle_drones / n,
+            n / 15.0,
+        ],
+        dtype=np.float32,
+    )
+
+
+class LearnedCommitmentPolicy:
+    """The PPO actor, exported to numpy and run greedily.
+
+    Greedy (argmax), never sampled, so a decision is a pure function of the
+    context and the shared random stream is untouched (ADR 0007). Numpy only:
+    evaluating the policy must not need torch, which stays an optional extra.
+    """
+
+    name = "learned"
+
+    def __init__(self, layers: list[tuple[np.ndarray, np.ndarray]], drones: int) -> None:
+        self.layers = layers
+        self.drones = drones
+
+    @classmethod
+    def load(cls, drones: int, path: Path | None = None) -> LearnedCommitmentPolicy:
+        path = path or Path(os.environ.get("CAUSE_COMMITMENT_WEIGHTS", DEFAULT_WEIGHTS))
+        with np.load(path) as data:
+            if tuple(str(f) for f in data["features"]) != FEATURES:
+                # Weights trained on a different observation would run silently
+                # and wrongly; refuse instead.
+                raise ValueError(f"{path} was trained on different features")
+            count = int(data["layers"])
+            layers = [(data[f"w{i}"], data[f"b{i}"]) for i in range(count)]
+        return cls(layers, drones)
+
+    def logits(self, ctx: CommitmentContext) -> np.ndarray:
+        x = commitment_features(ctx, self.drones).astype(np.float64)
+        for i, (w, b) in enumerate(self.layers):
+            x = w @ x + b
+            if i < len(self.layers) - 1:
+                x = np.tanh(x)  # SB3's default MLP activation; the last layer is linear
+        return x
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return ACTIONS[int(np.argmax(self.logits(ctx)))]

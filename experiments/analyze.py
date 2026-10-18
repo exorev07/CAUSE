@@ -105,7 +105,7 @@ POLICY_ORDER = [
     "urgency+preempt",
     "urgency+preempt_reserve",
     "urgency+energy_switch",
-    "learned",
+    "urgency+learned",  # PPO commitment policy (ADR 0015)
 ]
 
 PALETTE = {
@@ -116,7 +116,7 @@ PALETTE = {
     "urgency+preempt": "#6366f1",
     "urgency+preempt_reserve": "#a855f7",
     "urgency+energy_switch": "#ec4899",
-    "learned": "#f59e0b",
+    "urgency+learned": "#f59e0b",
 }
 
 
