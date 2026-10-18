@@ -1,6 +1,6 @@
 # 0005 — Evaluate two novelty claims: RL bid policy and trust-aware bidding
 
-**Status:** accepted, claim #1 amended by ADRs 0009, 0010 and 0011 · **Date:** 2026-10-02
+**Status:** accepted, claim #1 amended by ADRs 0009, 0010, 0011 and 0015 · **Date:** 2026-10-02
 
 ## Context
 

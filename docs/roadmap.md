@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Next: decide claim #1, 20-seed reruns of quoted cells, paper skeleton. See PROGRESS.md item 7 |
+| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core; PPO is a 3-day bounded check, 2026-10-19 to 10-21. In parallel: 20-seed reruns, paper skeleton |
 | **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -146,9 +146,9 @@ Work order for Step 7:
    ~5% latency when energy is scarce, so the learnable headroom is ~3–5%.
 4c. ~~Robustness of the core result~~ (Finding 21): preemption −26–33% anomaly
    response under every factor tried.
-5. **On hold, pending Ekansh's call:** recommended option C — the study as claim
-   #1's core, PPO dropped or reduced to an optional check. If PPO goes ahead:
-   gym environment over the commitment action, then time-boxed overnight runs.
+5. **Decided 2026-10-18 (ADR 0015, option C+):** the study is claim #1's core;
+   PPO is one bounded check (gym env over the commitment action, 3 working days,
+   hard stop 2026-10-21), reported whatever the outcome.
 
 ## Deferred items → the seam that supports them
 

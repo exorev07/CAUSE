@@ -1,6 +1,6 @@
 # 0011 — Commitment, not scoring: the learned policy decides reserve and preemption
 
-**Status:** accepted · **Date:** 2026-10-11 · **Amends:** ADR 0010 (and so ADR 0005, claim #1)
+**Status:** accepted, framing and schedule amended by ADR 0015 (study as core, PPO as a 3-day bounded check) · **Date:** 2026-10-11 · **Amends:** ADR 0010 (and so ADR 0005, claim #1)
 
 ## Context
 
