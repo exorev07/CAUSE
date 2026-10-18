@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 6 remainder (decided 2026-10-14): space-time reservations + collision rate next, then 2.5D only if that goes smoothly; CBBA bundles to Future Work. See PROGRESS.md item 7; paper draft last |
+| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Next: decide claim #1, 20-seed reruns of quoted cells, paper skeleton. See PROGRESS.md item 7 |
 | **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -45,7 +45,7 @@ claims.
 | 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
-| 6 | Comms layer **done**; reservations + collision rate **next**; 2.5D altitude conditional; CBBA bundles **Future Work** | in progress |
+| 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles **Future Work** | done |
 | 7 | **Learned commitment policy** — seam built; campaign, gym env, PPO (ADR 0011) | in progress |
 | 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | campaign done (Finding 25); badge left |
 | 9 | Full experiment campaign + paper draft | |
@@ -161,8 +161,8 @@ is additive rather than a refactor.
 | Learned idle behaviour (secondary) | `IdlePolicy` (built, ADR 0009) | Step 7 |
 | Trust scores | `trust.py` (built, ADR 0012); `TrustConfig` off by default | Step 8 |
 | Comms range / dropout | `comms.py` + `Simulation._step_comms` | **done** (ADR 0013) |
-| Space-time reservations | `ReservationTable` (table exists; planner checks it only when given a `drone_id`, and the sim never reserves) | **Step 6, next** |
-| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | Step 6, only after reservations |
+| Space-time reservations | `ReservationTable`, `PathPlanner.plan_timed` (ADR 0014) | **done** (Finding 32) |
+| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | **Future Work** (decided 2026-10-18: the paper's motivation for it is Finding 32's one-cell residue) |
 | Task bundles (CBBA) | `Drone.bundle` | **Future Work** (decided 2026-10-14) |
 | Bid explainability panel | `Bid.components` | **done in Step 3** |
 | Maintenance alerts | built (ADR 0012); dashboard badge still to do (frontend) | Step 8 |
