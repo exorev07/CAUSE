@@ -54,7 +54,7 @@ conflict resolution are deliberately classical.
 | `bidding/arbitrary.py` | `ArbitraryBidPolicy` — the no-coordination floor (#0). ADR 0007. |
 | `bidding/idle.py` | `IdleContext`, `IdlePolicy`, `HOLD`/`ANTICIPATE` — **the second RL seam** (idle behaviour). ADR 0009. |
 | `bidding/safety.py` | `SafetyFloor` — hard, non-overridable no-bid and no-reposition predicates. |
-| `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. |
+| `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. `resolve_optimal` (Hungarian, needs scipy) is a reference selected by `auction.resolver`, not the system under study (Finding 34). |
 | `drone.py` | State machine, battery model, movement along a path. |
 | `staging.py` | Executes idle options: where an anticipating drone waits. |
 | `bidding/commitment.py` | `CommitmentPolicy` — reserve and preemption settings, **the third RL seam** (claim #1). ADR 0011. |

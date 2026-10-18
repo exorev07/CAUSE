@@ -26,7 +26,10 @@ same interface.
 - **CBBA from the start.** Multi-week subsystem before anything is observable on
   screen, and its consensus phase is meaningless until the comms layer exists.
 - **Hungarian / optimal centralized assignment.** Mathematically cleaner but
-  contradicts the project's decentralization premise.
+  contradicts the project's decentralization premise. *Later evidence
+  (2026-10-18, Finding 34):* built as a reference resolver and measured, it
+  adds nothing on the same bids (±3%, 7/8 cells n.s.), because per-tick
+  rounds almost never offer a matching choice. Rejecting it cost nothing.
 
 ## Consequences
 

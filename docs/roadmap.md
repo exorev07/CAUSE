@@ -174,8 +174,9 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 6a | *Either:* **trust with targeted cross-checks** (only drones whose trust is still uncertain) | Trust failed its pre-registered cost threshold (Finding 25). Reported as a follow-up variant, never as a replacement for the pre-registered result | 2–3 d | |
 | 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | |
 
-Order: 1 → 2 → 3 → 4 → 5 → 6a or 6b. Items 1, 5 and 6a are campaigns: ask before
-running them.
+Order, revised 2026-10-18 after item 1: the 20-seed reruns → 5 → paper
+skeleton → 2, 3, 4 together as one demo batch → 6a or 6b. Items 5 and 6a are
+campaigns: ask before running them.
 
 ## Deferred items → the seam that supports them
 
