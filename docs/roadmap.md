@@ -166,7 +166,7 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 
 | # | Item | Why | Est. | State |
 |---|---|---|---|---|
-| 1 | **Optimal-assignment reference**: `auction.resolver = "optimal"` (Hungarian), campaign `configs/optimal.yaml` | The likeliest reviewer question ("is greedy just a weak auction?"). Finding 15's Hungarian row is scratch, so not citable yet. Also checks that preemption's gain is not an artefact of greedy | 1 d | built, campaign pending |
+| 1 | **Optimal-assignment reference**: `auction.resolver = "optimal"` (Hungarian), campaign `configs/optimal.yaml` | The likeliest reviewer question ("is greedy just a weak auction?"). Finding 15's Hungarian row is scratch, so not citable yet. Also checks that preemption's gain is not an artefact of greedy | 1 d | **done** (Finding 34: optimal adds nothing; preemption holds on both) |
 | 2 | **Maintenance badge** on the dashboard | Step 8's last open item; makes claim #2 visible | 0.5 d | |
 | 3 | **Shock demo**: one-click regional shock, preemption on/off toggle, live recovery chart | Claim #1 shown live, not only in a table | 2 d | |
 | 4 | **Record / replay** a run in the dashboard | A run is reproducible from (seed, command log), so replay is cheap; insurance against a live demo failing | 1 d | |
