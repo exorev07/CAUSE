@@ -1,0 +1,22 @@
+# Is greedy winner determination what limits the fleet? (buffer item 1)
+#
+#   python experiments/run_experiment.py --config experiments/configs/optimal.yaml --jobs 8
+#   python experiments/analyze.py --runs data/runs/optimal --baseline urgency
+#   python experiments/analyze.py --runs data/runs/optimal --baseline urgency+preempt
+#
+# Makes the scratch ceiling test's Hungarian row (Finding 15, not citable)
+# citable. Same bids, two resolvers: a gap is a cost of greedy commitment; no
+# gap means the auction mechanism is not the bottleneck and the commitment
+# result stands on any reasonable winner determination. The preempt pair checks
+# that preemption's gain is not an artefact of greedy. Same scenarios and seeds
+# as commitment_v2/, so the greedy rows can be checked against it.
+
+name: optimal
+policies:
+  - urgency
+  - urgency+optimal
+  - urgency+preempt
+  - urgency+preempt+optimal
+scenarios: [anomaly, anomaly_spare, anomaly_sparse, anomaly_scarce]
+seeds: 20
+ticks: 4000

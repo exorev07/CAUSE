@@ -54,7 +54,7 @@ from .bidding.idle import (
 )
 from .bidding.policy import BidContext, BidPolicy, Observation, PeerSnapshot, TaskView
 from .bidding.safety import SafetyFloor
-from .config import SimConfig
+from .config import AuctionConfig, SimConfig
 from .grid import Grid, ReservationTable
 from .metrics import MetricsLogger
 from .planner import Path as Route
@@ -112,12 +112,20 @@ COMMITMENT_POLICIES: dict[str, type] = {
 DRAIN_WINDOW_TICKS = 100
 
 
+# "greedy" is the default and never written in a spec, so a bare name keeps
+# meaning exactly what it meant in every earlier campaign.
+NON_DEFAULT_RESOLVERS = frozenset(auction.RESOLVERS) - {"greedy"}
+
+
 def split_policy_spec(spec: str) -> tuple[str, str, str]:
     """"urgency+anticipate+preempt" -> ("urgency", "anticipate", "preempt").
 
     The first part is the bid policy; any further part names an idle or a
     commitment policy (the registries share no names). Omitted parts take their
     defaults, so a bare name is reported exactly as every earlier run was.
+    A non-default resolver ("+optimal") is accepted and read by `auction_of`:
+    it is config, not a policy, but naming it in the spec is what puts greedy
+    and optimal side by side in one scenario for `analyze.py` to pair.
     """
     bid, *rest = spec.split("+")
     if bid not in POLICIES:
@@ -128,21 +136,35 @@ def split_policy_spec(spec: str) -> tuple[str, str, str]:
             idle = part
         elif part in COMMITMENT_POLICIES:
             commitment = part
+        elif part in NON_DEFAULT_RESOLVERS:
+            continue
         else:
-            known = sorted(IDLE_POLICIES) + sorted(COMMITMENT_POLICIES)
+            known = (sorted(IDLE_POLICIES) + sorted(COMMITMENT_POLICIES)
+                     + sorted(NON_DEFAULT_RESOLVERS))
             raise KeyError(f"unknown idle or commitment policy {part!r}; known: {known}")
     return bid, idle, commitment
 
 
+def auction_of(spec: str) -> str:
+    """The resolver a policy spec names: "urgency+optimal" -> "optimal"."""
+    named = [p for p in spec.split("+")[1:] if p in NON_DEFAULT_RESOLVERS]
+    return named[-1] if named else "greedy"
+
+
 def policy_label(
-    bid: BidPolicy, idle: IdlePolicy, commitment: CommitmentPolicy | None = None
+    bid: BidPolicy,
+    idle: IdlePolicy,
+    commitment: CommitmentPolicy | None = None,
+    resolver: str = "greedy",
 ) -> str:
-    """Inverse of `split_policy_spec`: the name a run is reported under."""
+    """Inverse of `split_policy_spec` and `auction_of`: the name a run is reported under."""
     parts = [bid.name]
     if idle.name != "hold":
         parts.append(idle.name)
     if commitment is not None and commitment.name != "none":
         parts.append(commitment.name)
+    if resolver != "greedy":
+        parts.append(resolver)
     return "+".join(parts)
 
 
@@ -276,6 +298,11 @@ class Simulation:
         self.commitment_policy: CommitmentPolicy = commitment_policy or NoCommitmentPolicy()
         self.commitment: Commitment = NO_COMMITMENT
         self.metrics = metrics or MetricsLogger()
+        resolver = self.config.auction.resolver
+        if resolver not in auction.RESOLVERS:
+            # Same reasoning as trust.sensing below: a typo must not run greedy.
+            raise ValueError(f"unknown auction.resolver {resolver!r}")
+        self.resolve = auction.RESOLVERS[resolver]
 
         # Trust's own streams (ADR 0012). Who inspects what depends on the policy,
         # so sensing draws must never touch self.rng. Creating a generator draws
@@ -783,7 +810,7 @@ class Simulation:
                     )
                 )
 
-        awards = auction.resolve(bids)
+        awards = self.resolve(bids)
         for award in awards:
             self._assign(award)
 
@@ -1548,10 +1575,11 @@ def main() -> None:
     parser.add_argument("--policy", choices=sorted(POLICIES), default="fixed")
     parser.add_argument("--idle", choices=sorted(IDLE_POLICIES), default="hold")
     parser.add_argument("--commitment", choices=sorted(COMMITMENT_POLICIES), default="none")
+    parser.add_argument("--auction", choices=sorted(auction.RESOLVERS), default="greedy")
     parser.add_argument("--out", type=Path, default=None, help="write CSVs to this directory")
     args = parser.parse_args()
 
-    config = SimConfig(seed=args.seed)
+    config = SimConfig(seed=args.seed, auction=AuctionConfig(resolver=args.auction))
     policy = build_policy(args.policy, config)
     idle_policy = build_idle_policy(args.idle, config)
     commitment_policy = build_commitment_policy(args.commitment, config)
@@ -1564,7 +1592,7 @@ def main() -> None:
         commitment_policy=commitment_policy,
     )
     sim.run(args.ticks)
-    label = policy_label(policy, idle_policy, commitment_policy)
+    label = policy_label(policy, idle_policy, commitment_policy, args.auction)
     summary = sim.metrics.finalise(sim.state, config, label)
 
     print(f"\n  CAUSE  |  policy={summary['policy']}  seed={summary['seed']}  "

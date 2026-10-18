@@ -156,6 +156,27 @@ Work order for Step 7:
    edge. The one permitted tuning round was deliberately not used
    (Finding 33).
 
+## Buffer plan (decided 2026-10-18, ~10 working days)
+
+Time left over after the 20-seed reruns and the paper skeleton, which still come
+first. Ranked by what each does for the paper and the viva. Nothing here reopens
+a Future Work decision (2.5D, CBBA bundles, PPO tuning, two-tier grid stay
+out). Every layer so far surfaced an operational defect (Findings 12, 19, 29),
+so about 1.5 days of slack is part of the plan, not a margin on top of it.
+
+| # | Item | Why | Est. | State |
+|---|---|---|---|---|
+| 1 | **Optimal-assignment reference**: `auction.resolver = "optimal"` (Hungarian), campaign `configs/optimal.yaml` | The likeliest reviewer question ("is greedy just a weak auction?"). Finding 15's Hungarian row is scratch, so not citable yet. Also checks that preemption's gain is not an artefact of greedy | 1 d | built, campaign pending |
+| 2 | **Maintenance badge** on the dashboard | Step 8's last open item; makes claim #2 visible | 0.5 d | |
+| 3 | **Shock demo**: one-click regional shock, preemption on/off toggle, live recovery chart | Claim #1 shown live, not only in a table | 2 d | |
+| 4 | **Record / replay** a run in the dashboard | A run is reproducible from (seed, command log), so replay is cheap; insurance against a live demo failing | 1 d | |
+| 5 | **Preemption dose-response**: sweep how much more urgent a task must be before preempting pays | Turns "preemption works everywhere" into a figure showing where it stops paying | 1–2 d | |
+| 6a | *Either:* **trust with targeted cross-checks** (only drones whose trust is still uncertain) | Trust failed its pre-registered cost threshold (Finding 25). Reported as a follow-up variant, never as a replacement for the pre-registered result | 2–3 d | |
+| 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | |
+
+Order: 1 → 2 → 3 → 4 → 5 → 6a or 6b. Items 1, 5 and 6a are campaigns: ask before
+running them.
+
 ## Deferred items → the seam that supports them
 
 Nothing here should be built early. Each already has a seam, so landing it later

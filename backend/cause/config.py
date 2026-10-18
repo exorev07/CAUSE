@@ -243,6 +243,19 @@ class ReservationConfig:
 
 
 @dataclass(frozen=True)
+class AuctionConfig:
+    """How one round's bids become awards.
+
+    "greedy" is the system under study and the resolver of every result before
+    this field existed. "optimal" (Hungarian, max total bid value) is a
+    reference: it answers "is greedy winner determination what limits the
+    fleet?", not a proposal to replace it (ADR 0001).
+    """
+
+    resolver: str = "greedy"
+
+
+@dataclass(frozen=True)
 class SimConfig:
     """Root config. One of these fully determines a run, given a command log."""
 
@@ -271,6 +284,7 @@ class SimConfig:
     trust: TrustConfig = field(default_factory=TrustConfig)
     comms: CommsConfig = field(default_factory=CommsConfig)
     reservations: ReservationConfig = field(default_factory=ReservationConfig)
+    auction: AuctionConfig = field(default_factory=AuctionConfig)
 
     base_station_count: int = 2
     event_log_size: int = 200

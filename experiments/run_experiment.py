@@ -48,6 +48,7 @@ from cause.sim import (  # noqa: E402
     IDLE_POLICIES,
     POLICIES,
     Simulation,
+    auction_of,
     build_commitment_policy,
     build_idle_policy,
     build_policy,
@@ -232,6 +233,8 @@ def execute(spec: RunSpec) -> dict[str, Any]:
     """
     overrides = dict(spec.overrides) if spec.overrides is not None else SCENARIOS[spec.scenario]
     config = apply_overrides(SimConfig(seed=spec.seed), overrides)
+    # Applied to the config, not the policy, so config.json records the resolver.
+    config = apply_overrides(config, {"auction.resolver": auction_of(spec.policy)})
     bid_name, idle_name, commitment_name = split_policy_spec(spec.policy)
     policy = build_policy(bid_name, config)
 
