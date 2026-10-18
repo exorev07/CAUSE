@@ -64,8 +64,16 @@ def create_task(
 def generate_tasks(state: SimState, config: TaskConfig) -> list[Task]:
     """Create tasks for every asset whose info value crossed the threshold."""
     created: list[Task] = []
+    # One pass over the task table, not one per asset: it holds every task ever
+    # created, so the per-asset scan was a fifth of a saturated tick. A task made
+    # below is for its own asset only, so the set needs no update inside the loop.
+    live = {
+        t.asset_id
+        for t in state.tasks.values()
+        if t.status in (TaskStatus.OPEN, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS)
+    }
     for asset in state.assets.values():
-        if _has_live_task(state, asset.id):
+        if asset.id in live:
             continue
 
         # A manager-flagged asset always yields a task. The info-value threshold

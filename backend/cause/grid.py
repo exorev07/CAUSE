@@ -35,6 +35,11 @@ class Grid:
         self._nfz_mask = np.zeros((self.layers, self.height, self.width), dtype=bool)
 
         self.revision = 0
+        # A* asks for the same cells' neighbours thousands of times a tick, and
+        # the answer only changes when the grid does. Keyed on `revision`;
+        # add_obstacle_rect, which does not bump it, clears it by hand.
+        self._neighbors: dict[Cell, list[tuple[Cell, float]]] = {}
+        self._neighbors_revision = 0
 
     # -- geometry ---------------------------------------------------------
 
@@ -59,7 +64,18 @@ class Grid:
         extension from Step 6: altitude is just another edge type with its own
         cost, which is why no separate "climb vs detour" decision logic is ever
         needed -- A* picks whichever is cheaper. See Initial-Plan.md.
+
+        Callers must not mutate the returned list: it is shared through the memo.
         """
+        if self._neighbors_revision != self.revision:
+            self._neighbors.clear()
+            self._neighbors_revision = self.revision
+        cached = self._neighbors.get(cell)
+        if cached is None:
+            cached = self._neighbors[cell] = self._compute_neighbors(cell)
+        return cached
+
+    def _compute_neighbors(self, cell: Cell) -> list[tuple[Cell, float]]:
         x, y, layer = cell
         out: list[tuple[Cell, float]] = []
 
@@ -117,6 +133,7 @@ class Grid:
         x0, x1 = max(0, min(x0, x1)), min(self.width - 1, max(x0, x1))
         y0, y1 = max(0, min(y0, y1)), min(self.height - 1, max(y0, y1))
         self.blocked[layer, y0 : y1 + 1, x0 : x1 + 1] = True
+        self._neighbors.clear()
 
     # -- coordinate transform ---------------------------------------------
 

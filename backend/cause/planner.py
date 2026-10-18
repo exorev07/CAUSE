@@ -299,8 +299,16 @@ class PathPlanner:
         closed: set[Cell] = set()
         expansions = 0
 
+        # The hottest loop in the simulation (~80% of a saturated tick), so names
+        # are bound locally and octile_distance is inlined. The arithmetic is the
+        # same expression in the same order, so every path is bit-identical.
+        heappop, heappush = heapq.heappop, heapq.heappush
+        neighbors, g_get = grid.neighbors, g_score.get
+        gx, gy, gl = goal
+        inf = float("inf")
+
         while open_heap:
-            _, steps, current = heapq.heappop(open_heap)
+            _, steps, current = heappop(open_heap)
             if current in closed:
                 continue
             if current == goal:
@@ -312,16 +320,24 @@ class PathPlanner:
                 # Bail rather than stall the tick. Treated as unreachable.
                 return None
 
-            for neighbor, step_cost in grid.neighbors(current):
+            g_current = g_score[current]
+            for neighbor, step_cost in neighbors(current):
                 if neighbor in closed:
                     continue
 
-                tentative = g_score[current] + step_cost
-                if tentative < g_score.get(neighbor, float("inf")):
+                tentative = g_current + step_cost
+                if tentative < g_get(neighbor, inf):
                     g_score[neighbor] = tentative
                     came_from[neighbor] = current
-                    priority = tentative + octile_distance(neighbor, goal)
-                    heapq.heappush(open_heap, (priority, steps + 1, neighbor))
+                    nx, ny, nl = neighbor
+                    dx = nx - gx if nx > gx else gx - nx
+                    dy = ny - gy if ny > gy else gy - ny
+                    dl = nl - gl if nl > gl else gl - nl
+                    if dx > dy:
+                        h = dx - dy + 1.41421356 * dy + 2.5 * dl
+                    else:
+                        h = dy - dx + 1.41421356 * dx + 2.5 * dl
+                    heappush(open_heap, (tentative + h, steps + 1, neighbor))
 
         return None
 
