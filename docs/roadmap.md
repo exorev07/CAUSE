@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core. **PPO bounded check done 2026-10-18** (Finding 33: matches `energy_switch`; the permitted tuning round was not used). Next: 20-seed reruns, paper skeleton |
+| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core. **PPO bounded check done 2026-10-18** (Finding 33: matches `energy_switch`; the permitted tuning round was not used). 20-seed reruns done 2026-10-19 (Findings 26/30/32 updated). Next: preemption dose-response, then paper skeleton |
 | **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |

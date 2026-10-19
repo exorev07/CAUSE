@@ -1,6 +1,6 @@
 # 0013 — Comms layer: range-limited links, component-local auctions, delayed reports
 
-**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed by Ekansh); §9 gate passed (Finding 28); first campaign hit a stranding defect, fixed with a lost-link return (Finding 29); campaign: H1, H2, H3 all pass (Finding 30) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (`Initial-Plan.md` §Communication layer); the rest of Step 6 stays deferred
+**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed by Ekansh); §9 gate passed (Finding 28); first campaign hit a stranding defect, fixed with a lost-link return (Finding 29); campaign: H1, H2, H3 all pass (Finding 30), unchanged at 20 seeds (2026-10-19) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (`Initial-Plan.md` §Communication layer); the rest of Step 6 stays deferred
 
 ## Context
 

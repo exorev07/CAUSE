@@ -48,8 +48,8 @@ plus command log fully determines it.
 | `robustness.yaml` | 420 | does preemption's gain hold as anomaly rate, spike size, fleet size and load change? (Finding 21) |
 | `trust.yaml` | 640 | trust conditions × 0–3 faulty drones, yes/no defect reports (Finding 23, negative) |
 | `trust_readings.yaml` | 1120 | measured readings (ADR 0012 §10): the 10% layer ladder plus a 3/5/10/20% cross-check sweep, 0–3 faulty drones |
-| `shock.yaml` | 120 | recovery after a whole-map or regional shock (Finding 26). Analyse with `recovery.py`, below |
-| `comms.yaml` | 540 | range-limited comms (ADR 0013): R = 80/60/40/25, 20% dropout, relay off, in `nominal` and `anomaly` (Finding 30; `data/runs/comms/` is current, `comms_v1/` predates the lost-link fix and is not citable). Analyse with `--baseline nearest` |
+| `shock.yaml` | 240 | recovery after a whole-map or regional shock (Finding 26). Analyse with `recovery.py`, below |
+| `comms.yaml` | 1080 | range-limited comms (ADR 0013): R = 80/60/40/25, 20% dropout, relay off, in `nominal` and `anomaly` (Finding 30; `data/runs/comms/` is current, `comms_v1/` predates the lost-link fix and is not citable). Analyse with `--baseline nearest` |
 | `optimal.yaml` | 320 | greedy vs optimal (Hungarian) winner determination on the same bids, with and without preemption, on the `commitment_v2/` scenarios and seeds; its greedy rows must reproduce `commitment_v2/` exactly (Finding 34). Policies take a `+optimal` suffix. Analyse with `--baseline urgency`, then `--baseline urgency+preempt` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a

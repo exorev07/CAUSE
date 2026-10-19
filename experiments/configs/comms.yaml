@@ -13,12 +13,12 @@
 # Pre-registered (ADR 0013 §10): H1 nominal `nearest` completion within 3 points
 # of full comms at r60_drop; H2 `nearest` beats `arbitrary` on completion in
 # `anomaly` at every R >= 40 (p < 0.05); H3 at r60 preemption keeps at least half
-# its full-comms anomaly-response gain over `nearest`. 10 seeds; any cell the
-# paper quotes is re-run at 20.
+# its full-comms anomaly-response gain over `nearest`. Run at 10 seeds, then extended
+# to 20 (2026-10-19) once seeds 1-10 re-ran identically.
 
 name: comms
 policies: [arbitrary, nearest, urgency+preempt]
-seeds: 10
+seeds: 20
 ticks: 4000
 
 define_scenarios:

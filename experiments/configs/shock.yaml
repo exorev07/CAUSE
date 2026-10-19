@@ -9,5 +9,5 @@
 name: shock
 policies: [arbitrary, nearest, fixed]
 scenarios: [shock, shock_sparse, shock_region, shock_region_sparse]
-seeds: 10
+seeds: 20
 ticks: 6000

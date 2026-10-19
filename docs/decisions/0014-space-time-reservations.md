@@ -1,6 +1,6 @@
 # 0014 — Space-time reservations and the separation-conflict metric
 
-**Status:** proposed 2026-10-14; thresholds set 2026-10-15 (Ekansh delegated them, reasoning in "Thresholds and why"); gate passed 2026-10-15 at the default fleet (Finding 31); built 2026-10-15 (`9f54a42`); campaign 2026-10-17 (Finding 32): H1a and H2 pass, H1b fails (23-25% vs 70%: the residue is drones one cell apart), H3 mixed · **Date:** 2026-10-14 · **Implements:** the reservations part of Step 6 (`Initial-Plan.md` §Path planning, "cooperative deconfliction via space-time reservations"), and the collision-rate metric from its evaluation list
+**Status:** proposed 2026-10-14; thresholds set 2026-10-15 (Ekansh delegated them, reasoning in "Thresholds and why"); gate passed 2026-10-15 at the default fleet (Finding 31); built 2026-10-15 (`9f54a42`); campaign 2026-10-17 (Finding 32): H1a and H2 pass, H1b fails (23-25% vs 70%: the residue is drones one cell apart), H3 mixed; extended to 20 seeds 2026-10-19: H1b 21-23%, H3 passes for both policies (weak) · **Date:** 2026-10-14 · **Implements:** the reservations part of Step 6 (`Initial-Plan.md` §Path planning, "cooperative deconfliction via space-time reservations"), and the collision-rate metric from its evaluation list
 
 ## Context
 

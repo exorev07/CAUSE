@@ -16,11 +16,11 @@
 #   H2   comms off: completion within 1 point, mean latency up <= 5%, groundings
 #        not up at all (both scenarios)
 #   H3   `anomaly_r40_drop`: the event reduction is >= half its comms-off size
-# 10 seeds; any cell the paper quotes is re-run at 20.
+# Run at 10 seeds, then extended to 20 (2026-10-19) once seeds 1-10 re-ran identically.
 
 name: reservations
 policies: [nearest, urgency+preempt]
-seeds: 10
+seeds: 20
 ticks: 4000
 
 define_scenarios:
