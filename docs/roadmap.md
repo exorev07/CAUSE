@@ -43,7 +43,7 @@ claims.
 | 1 | `config`, `types`, `grid`, `planner`, `assets` + tests | **done** |
 | 2 | `drone`, `bidding/*`, `sim` tick loop, `weather`, `metrics` | **done** |
 | 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
-| 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
+| 4 | Demo scenario tuning, interaction polish (scenario files dropped 2026-10-19: the world comes from the seed and presets) | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles Future Work, **reopened 2026-10-19** as buffer items 12–13 | done |
 | 7 | **Learned commitment policy** — seam, campaign, gym env, PPO (ADRs 0011, 0015) | **done** (Finding 33: matched result) |
@@ -175,7 +175,6 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | **next** (re-added 2026-10-19) |
 | 7 | **Citable analysis scripts out of scratch**: move the trust analyses (Findings 24, 25, 36) and any other citable script from gitignored `data/runs/scratch_*` into `experiments/` | A fresh clone cannot regenerate those findings' numbers today, against the rule below | 0.5 d | **done** 2026-10-19 (`trust_readings.py`, `trust_targeted.py`, `reservations.py`, `resolver_count.py`) |
 | 8 | **Comms overlay** on the dashboard: range circles at the bases, drones out of contact greyed out (`in_contact` per drone, schema + `types.ts` together) | Claim-adjacent result (Finding 30) visible live | 0.5–1 d | **done** 2026-10-19 (`CAUSE_PRESET=demo_comms`) |
-| 9 | **Scripted demo scenarios** in `backend/scenarios/` (the plan's `demo_city`, `stress_burst`) | Step 4's last item; a fixed demo world for the viva | 0.5–1 d | planned |
 | 10 | *Lowest value:* the selected drone's reserved cells and separation-event markers (ADR 0014) | Makes Finding 32 visible; nothing depends on it | 0.5 d | optional |
 | 11 | Small cleanups: delete `frontend/public/icons.svg`, a stub note for the missing ADR 0004, stale status rows | Tidiness | < 0.5 h | **done** 2026-10-19 |
 | 12 | **2.5D altitude** (reopened 2026-10-19): vertical edges in `Grid.neighbors()`, `drain_climb`, layered no-fly zones, climb / wait / detour, level approach for inspection, schema + dashboard. ADR first; a campaign against Finding 32's one-cell residue (ask before running) | Finding 32's separation residue is drones one cell apart, which a second layer can separate | 1–2 d + 0.5 d defect slack | planned |
@@ -189,12 +188,13 @@ Revised 2026-10-19: the paper skeleton moves to the first week of November with 
 draft, so the demo batch (2, 3, 4) went first and is done; 6a (not 6b) is next.
 
 Revised again 2026-10-19: 6a finished in a day, leaving ~11 days before the
-paper. 6b is back in, followed by items 7–11 (none needs a campaign; 6b may need
+paper. 6b is back in, followed by items 7–11 (item 9, scripted demo scenarios, removed
+2026-10-19 by Ekansh) (none needs a campaign; 6b may need
 a re-run of the baselines on the new assets, and that is asked first). 2.5D and
 CBBA stay Future Work unless Ekansh reopens them.
 
 **Reopened 2026-10-19 (Ekansh):** 2.5D and CBBA are back as items 12 and 13,
-after the cleanup and items 6b–10. Together the list is ~8–12 days against ~11
+after the cleanup and items 6b–10 (9 removed). Together the list is ~8–12 days against ~11
 available, so CBBA, the riskiest, goes last and is the one to cut if the paper's
 November start is at risk. Neither is a novelty claim (ADR 0005).
 
