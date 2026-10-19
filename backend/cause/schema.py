@@ -45,6 +45,10 @@ class ConfigInfo(BaseModel):
     min_battery_to_bid: float
     return_to_base_battery: float
     max_wind_speed: float
+    # Trust scores only move when cross-checks update them; otherwise every
+    # drone sits at 1.0 and a trust bar would be noise, so the client hides it.
+    trust_enabled: bool = False
+    trust_alert_threshold: float = 0.7
 
 
 class BaseStationInfo(BaseModel):
@@ -86,6 +90,8 @@ class DroneFrame(BaseModel):
     state: str
     battery: float
     trust: float
+    # MaintenanceState: "ok" | "alerted" | "in_service" (ADR 0012).
+    maintenance: str = "ok"
     speed: float
     heading: float
     task_id: str | None = None

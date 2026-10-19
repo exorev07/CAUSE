@@ -107,6 +107,8 @@ export default function App() {
                 selectedDrone={selectedDrone}
                 onSelectDrone={setSelectedDrone}
                 minBatteryToBid={init.config.min_battery_to_bid}
+                trustEnabled={init.config.trust_enabled}
+                trustAlertThreshold={init.config.trust_alert_threshold}
               />
               <TaskPanel state={state} />
             </>

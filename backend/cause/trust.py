@@ -25,7 +25,15 @@ import hashlib
 import numpy as np
 
 from .config import TrustConfig
-from .types import DefectRecord, Drone, Event, EventKind, MaintenanceRecord, SimState
+from .types import (
+    DefectRecord,
+    Drone,
+    Event,
+    EventKind,
+    MaintenanceRecord,
+    MaintenanceState,
+    SimState,
+)
 
 
 def _stable_unit(*parts: str) -> float:
@@ -177,8 +185,16 @@ def update_trust(drone: Drone, agreed: bool, config: TrustConfig) -> None:
     drone.trust = (1.0 - config.ewma_alpha) * drone.trust + config.ewma_alpha * target
 
 
+def maintenance_state(drone: Drone) -> MaintenanceState:
+    """The dashboard badge. Being in service outranks the alert that caused it."""
+    if drone.in_service_until is not None:
+        return MaintenanceState.IN_SERVICE
+    return MaintenanceState.ALERTED if drone.alert_open else MaintenanceState.OK
+
+
 def raise_alert(state: SimState, drone: Drone) -> None:
     """Tell the manager this drone likely needs servicing."""
+    drone.alert_open = True
     state.maintenance_alerts.append(
         MaintenanceRecord(
             drone_id=drone.id, tick=state.tick, faulty=drone.faulty_since is not None

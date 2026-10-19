@@ -6,7 +6,7 @@
  * free. It is also the interpretability story for an otherwise opaque policy.
  */
 
-import type { AwardFrame, DroneFrame, StateFrame } from '../types';
+import type { AwardFrame, DroneFrame, MaintenanceStateName, StateFrame } from '../types';
 import { batteryColor, STATE_COLORS } from '../lib/colors';
 
 interface Props {
@@ -14,6 +14,35 @@ interface Props {
   selectedDrone: string | null;
   onSelectDrone: (id: string | null) => void;
   minBatteryToBid: number;
+  trustEnabled: boolean;
+  trustAlertThreshold: number;
+}
+
+const MAINTENANCE_LABELS: Record<Exclude<MaintenanceStateName, 'ok'>, string> = {
+  alerted: 'service due',
+  in_service: 'in service',
+};
+
+/** Shown only when it says something: a healthy drone carries no badge. */
+function MaintenanceBadge({ state }: { state: MaintenanceStateName }) {
+  if (state === 'ok') return null;
+  return <span className={`maint-badge ${state}`}>{MAINTENANCE_LABELS[state]}</span>;
+}
+
+/** Same shape as the battery bar, with the alert threshold where the floor sits. */
+function TrustBar({ trust, threshold }: { trust: number; threshold: number }) {
+  const color = trust < threshold ? '#f87171' : trust < (1 + threshold) / 2 ? '#fbbf24' : '#a78bfa';
+  return (
+    <div className="battery trust">
+      <div className="battery-track">
+        <div className="battery-fill" style={{ width: `${trust * 100}%`, background: color }} />
+        <div className="battery-floor" style={{ left: `${threshold * 100}%` }} />
+      </div>
+      <span className="battery-label" style={{ color }}>
+        {trust.toFixed(2)}
+      </span>
+    </div>
+  );
 }
 
 /** Signed contributions, largest magnitude first — biggest driver on top. */
@@ -65,12 +94,16 @@ function DroneRow({
   selected,
   onSelect,
   minBatteryToBid,
+  trustEnabled,
+  trustAlertThreshold,
 }: {
   drone: DroneFrame;
   award: AwardFrame | undefined;
   selected: boolean;
   onSelect: () => void;
   minBatteryToBid: number;
+  trustEnabled: boolean;
+  trustAlertThreshold: number;
 }) {
   const belowFloor = drone.battery < minBatteryToBid;
 
@@ -80,6 +113,7 @@ function DroneRow({
         <span className="dot" style={{ background: STATE_COLORS[drone.state] }} />
         <strong>{drone.id}</strong>
         <span className="muted">{drone.state}</span>
+        <MaintenanceBadge state={drone.maintenance} />
         <span className="spacer" />
         <span className="muted small">{drone.tasks_completed} done</span>
       </div>
@@ -100,6 +134,8 @@ function DroneRow({
           {drone.battery.toFixed(0)}%
         </span>
       </div>
+
+      {trustEnabled && <TrustBar trust={drone.trust} threshold={trustAlertThreshold} />}
 
       {belowFloor && <div className="floor-note">below bid floor</div>}
 
@@ -127,6 +163,8 @@ export function FleetPanel({
   selectedDrone,
   onSelectDrone,
   minBatteryToBid,
+  trustEnabled,
+  trustAlertThreshold,
 }: Props) {
   // Awards arrive only on ticks where the auction cleared, so hold the most
   // recent one per drone rather than clearing the panel between rounds.
@@ -150,6 +188,8 @@ export function FleetPanel({
             selected={selectedDrone === drone.id}
             onSelect={() => onSelectDrone(selectedDrone === drone.id ? null : drone.id)}
             minBatteryToBid={minBatteryToBid}
+            trustEnabled={trustEnabled}
+            trustAlertThreshold={trustAlertThreshold}
           />
         ))}
       </div>

@@ -28,6 +28,14 @@ class DroneState(StrEnum):
     GROUNDED = "grounded"  # battery hit zero -- counts as a failure metric
 
 
+class MaintenanceState(StrEnum):
+    """What the manager sees about a drone's servicing (ADR 0012)."""
+
+    OK = "ok"
+    ALERTED = "alerted"  # flagged, still flying: servicing recommended, not done
+    IN_SERVICE = "in_service"  # withdrawn by the maintenance pull
+
+
 class TaskStatus(StrEnum):
     OPEN = "open"
     ASSIGNED = "assigned"
@@ -80,6 +88,10 @@ class Drone:
     faulty_since: int | None = None
     # Withdrawn for servicing until this tick (maintenance pull, ADR 0012).
     in_service_until: int | None = None
+    # An alert stands until servicing clears it. Without the maintenance pull
+    # nothing ever services the drone, so it stays flagged: the manager has an
+    # open recommendation even if trust later drifts back over the threshold.
+    alert_open: bool = False
 
     speed: float = 0.8
     heading: float = 0.0  # degrees, derived from movement; for the map icon

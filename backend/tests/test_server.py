@@ -8,12 +8,15 @@ command and its ack. These tests therefore collect messages and route them by
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from cause import commands
+from cause.config import SimConfig, TrustConfig
 from cause.schema import SCHEMA_VERSION, InitFrame, StateFrame
 from cause.server import app, make_simulation
+from cause.sim import Simulation, build_policy
 from fastapi.testclient import TestClient
 
 
@@ -97,6 +100,49 @@ def test_state_frame_omits_static_asset_metadata(client) -> None:
         state = ws.receive_json()
         asset = state["assets"][0]
         assert set(asset) == {"id", "uncertainty", "info_value", "last_inspected_tick"}
+
+
+def test_maintenance_badge_is_quiet_with_trust_off() -> None:
+    sim = make_simulation(seed=4)
+    sim.run(200)
+    assert not commands.build_init_frame(sim).config.trust_enabled
+    assert {d.maintenance for d in commands.build_state_frame(sim).drones} == {"ok"}
+
+
+@pytest.mark.parametrize(("pull", "expected"), [(False, "alerted"), (True, "in_service")])
+def test_maintenance_badge_reports_flagged_drones(pull: bool, expected: str) -> None:
+    """Without the pull an alert stands while the drone keeps flying; with it the
+    drone is withdrawn and shows as in service, then comes back clear."""
+    trust_config = replace(
+        TrustConfig(),
+        defect_rate=0.02,
+        faulty_drones=2,
+        crosscheck_share=0.5,
+        update_trust=True,
+        maintenance_pull=pull,
+        sensing="reading",
+        fault_onset_min=200,
+        fault_onset_max=400,
+    )
+    config = replace(SimConfig(seed=4), trust=trust_config)
+    sim = Simulation(config, policy=build_policy("urgency", config))
+    assert commands.build_init_frame(sim).config.trust_enabled
+
+    flagged: str | None = None
+    for _ in range(4000):
+        sim.tick()
+        if sim.state.maintenance_alerts:
+            flagged = sim.state.maintenance_alerts[0].drone_id
+            break
+    assert flagged is not None, "no drone was flagged"
+    frame = {d.id: d for d in commands.build_state_frame(sim).drones}
+    assert frame[flagged].maintenance == expected
+
+    if pull:
+        sim.run(config.trust.service_ticks + 1)
+        assert sim.state.drones[flagged].in_service_until is None
+        frame = {d.id: d for d in commands.build_state_frame(sim).drones}
+        assert frame[flagged].maintenance == "ok"
 
 
 def test_frame_stays_small(client) -> None:

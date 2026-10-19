@@ -509,6 +509,7 @@ class Simulation:
                 drone.in_service_until = None
                 drone.faulty_since = None
                 drone.trust = 1.0
+                drone.alert_open = False
 
     def _apply_pending_commands(self) -> None:
         pending, self._pending = self._pending, []

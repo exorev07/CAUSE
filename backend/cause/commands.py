@@ -39,6 +39,7 @@ from .schema import (
     TaskFrame,
 )
 from .tasks import inject_region_priority
+from .trust import maintenance_state
 from .types import NoFlyZone, SimState, TaskStatus
 
 if TYPE_CHECKING:
@@ -70,6 +71,8 @@ def build_init_frame(sim: Simulation) -> InitFrame:
             min_battery_to_bid=config.safety.min_battery_to_bid,
             return_to_base_battery=config.safety.return_to_base_battery,
             max_wind_speed=config.safety.max_wind_speed,
+            trust_enabled=config.trust.update_trust,
+            trust_alert_threshold=config.trust.alert_threshold,
         ),
         obstacles=grid.obstacle_cells(),
         base_stations=[
@@ -124,6 +127,7 @@ def build_state_frame(
                 state=drone.state.value,
                 battery=round(drone.battery, 2),
                 trust=round(drone.trust, 3),
+                maintenance=maintenance_state(drone).value,
                 speed=drone.speed,
                 heading=round(drone.heading, 1),
                 task_id=drone.current_task_id,

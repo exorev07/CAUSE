@@ -46,7 +46,9 @@ rather than hardcoding a number that might drift from the backend.
 
 Measured at **~8.7 KB**. Contains only what changes:
 
-- `drones` — position, state, battery, trust, heading, task, `path_rev`, `path`, ETA
+- `drones` — position, state, battery, trust, `maintenance` (`ok` / `alerted` /
+  `in_service`; an alert stands until servicing clears it), heading, task,
+  `path_rev`, `path`, ETA
 - `assets` — **mutable fields only**: `uncertainty`, `info_value`, `last_inspected_tick`
 - `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound
 - `no_fly_zones` — current zones as lat/lon polygons

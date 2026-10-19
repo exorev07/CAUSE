@@ -335,6 +335,32 @@ input[type='range'] {
   text-align: right;
 }
 
+.battery.trust {
+  margin-top: 3px;
+}
+.battery.trust .battery-track {
+  height: 3px;
+}
+
+.maint-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+.maint-badge.alerted {
+  background: #fbbf2422;
+  color: #fbbf24;
+  border: 1px solid #fbbf2466;
+}
+.maint-badge.in_service {
+  background: #94a3b822;
+  color: #cbd5e1;
+  border: 1px solid #94a3b866;
+}
+
 .floor-note {
   font-size: 10px;
   color: #f87171;
@@ -515,6 +541,28 @@ input[type='range'] {
     0 0 3px #0b1120,
     0 0 3px #0b1120;
   pointer-events: none;
+}
+
+/* Maintenance flag, top-left so it clears the number tag on the right. */
+.drone-maint {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 8px/1 ui-monospace, Consolas, monospace;
+  color: #0b1120;
+  box-shadow: 0 0 0 1.5px #0b1120;
+  pointer-events: none;
+}
+.drone-maint.alerted {
+  background: #fbbf24;
+}
+.drone-maint.in_service {
+  background: #94a3b8;
 }
 
 /* Sits above the map panes but below Leaflet's own controls. */

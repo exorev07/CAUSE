@@ -18,6 +18,9 @@ export type DroneStateName =
   | 'charging'
   | 'grounded';
 
+/** An alert stands until servicing clears it (ADR 0012). */
+export type MaintenanceStateName = 'ok' | 'alerted' | 'in_service';
+
 export type TaskStatusName = 'open' | 'assigned' | 'in_progress' | 'done' | 'failed';
 
 export type Severity = 'info' | 'warning' | 'critical';
@@ -40,6 +43,9 @@ export interface ConfigInfo {
   min_battery_to_bid: number;
   return_to_base_battery: number;
   max_wind_speed: number;
+  /** Off: every trust score stays at 1.0, so the trust bar is hidden. */
+  trust_enabled: boolean;
+  trust_alert_threshold: number;
 }
 
 export interface BaseStationInfo {
@@ -78,6 +84,7 @@ export interface DroneFrame {
   state: DroneStateName;
   battery: number;
   trust: number;
+  maintenance: MaintenanceStateName;
   speed: number;
   heading: number;
   task_id: string | null;

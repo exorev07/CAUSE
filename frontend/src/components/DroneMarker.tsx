@@ -71,12 +71,19 @@ function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIc
          </circle>`
       : '';
 
+  // A flagged drone has to be findable on the map, not only in the fleet list.
+  const badge =
+    drone.maintenance === 'ok'
+      ? ''
+      : `<span class="drone-maint ${drone.maintenance}">${drone.maintenance === 'alerted' ? '!' : 'S'}</span>`;
+
   const html = `
     <div class="drone-icon ${dimmed ? 'dimmed' : ''}" style="width:${size}px;height:${size}px">
       <svg viewBox="0 0 24 24" width="${size}" height="${size}">
         ${pulse}${ring}${body}
       </svg>
       <span class="drone-tag" style="color:${fill}">${label}</span>
+      ${badge}
     </div>`;
 
   return new DivIcon({
@@ -93,7 +100,7 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
   const icon = useMemo(
     () => buildIcon(drone, selected, dimmed),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drone.id, drone.state, selected, dimmed],
+    [drone.id, drone.state, drone.maintenance, selected, dimmed],
   );
 
   return (
@@ -108,6 +115,13 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
         <br />
         battery {drone.battery.toFixed(1)}%
         <br />
+        {drone.maintenance !== 'ok' && (
+          <>
+            {drone.maintenance === 'alerted' ? 'service recommended' : 'withdrawn for service'}{' '}
+            · trust {drone.trust.toFixed(2)}
+            <br />
+          </>
+        )}
         {drone.tasks_completed} inspections completed
         {drone.task_id && (
           <>
