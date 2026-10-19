@@ -47,7 +47,7 @@ claims.
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
 | 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles **Future Work** | done |
 | 7 | **Learned commitment policy** — seam, campaign, gym env, PPO (ADRs 0011, 0015) | **done** (Finding 33: matched result) |
-| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | campaign done (Finding 25); badge left |
+| 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | **done** (Findings 25, 36; badge 2026-10-19) |
 | 9 | Full experiment campaign + paper draft | |
 
 **Step 6 scope (decided 2026-10-14).** Neither 2.5D nor CBBA is a novelty
@@ -172,7 +172,12 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 4 | **Record / replay** a run in the dashboard | A run is reproducible from (seed, command log), so replay is cheap; insurance against a live demo failing | 1 d | **done** (2026-10-19; replay verified exact by test) |
 | 5 | **Preemption dose-response**: sweep how much more urgent a task must be before preempting pays | Turns "preemption works everywhere" into a figure showing where it stops paying | 1–2 d | **done** (Finding 35: the gain scales with the share eligible, the cost is flat; it never stops paying) |
 | 6a | *Either:* **trust with targeted cross-checks** (only drones whose trust is still uncertain) | Trust failed its pre-registered cost threshold (Finding 25). Reported as a follow-up variant, never as a replacement for the pre-registered result | 2–3 d | **done 2026-10-19** (Finding 36: 3/5, oracle 5/5) |
-| 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | not planned |
+| 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | **next** (re-added 2026-10-19) |
+| 7 | **Citable analysis scripts out of scratch**: move the trust analyses (Findings 24, 25, 36) and any other citable script from gitignored `data/runs/scratch_*` into `experiments/` | A fresh clone cannot regenerate those findings' numbers today, against the rule below | 0.5 d | planned |
+| 8 | **Comms overlay** on the dashboard: range circles at the bases, drones out of contact greyed out (`in_contact` per drone, schema + `types.ts` together) | Claim-adjacent result (Finding 30) visible live | 0.5–1 d | planned |
+| 9 | **Scripted demo scenarios** in `backend/scenarios/` (the plan's `demo_city`, `stress_burst`) | Step 4's last item; a fixed demo world for the viva | 0.5–1 d | planned |
+| 10 | *Lowest value:* the selected drone's reserved cells and separation-event markers (ADR 0014) | Makes Finding 32 visible; nothing depends on it | 0.5 d | optional |
+| 11 | Small cleanups: delete `frontend/public/icons.svg`, a stub note for the missing ADR 0004, stale status rows | Tidiness | < 0.5 h | planned |
 
 Order, revised 2026-10-18 after item 1: the 20-seed reruns → 5 → paper
 skeleton → 2, 3, 4 together as one demo batch → 6a or 6b. Items 5 and 6a are
@@ -180,6 +185,11 @@ campaigns: ask before running them.
 
 Revised 2026-10-19: the paper skeleton moves to the first week of November with the
 draft, so the demo batch (2, 3, 4) went first and is done; 6a (not 6b) is next.
+
+Revised again 2026-10-19: 6a finished in a day, leaving ~11 days before the
+paper. 6b is back in, followed by items 7–11 (none needs a campaign; 6b may need
+a re-run of the baselines on the new assets, and that is asked first). 2.5D and
+CBBA stay Future Work unless Ekansh reopens them.
 
 ## Deferred items → the seam that supports them
 
