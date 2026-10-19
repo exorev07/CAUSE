@@ -45,7 +45,7 @@ claims.
 | 3 | `server` + `/ws`, React + Vite + Leaflet, live map | **done** |
 | 4 | Demo scenario tuning, interaction polish, scenario files | in progress |
 | 5 | Experiment harness + `analyze.py`; baseline results table | **done** |
-| 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles **Future Work** | done |
+| 6 | Comms layer **done** (Finding 30); reservations + separation metric **done** (Finding 32); 2.5D altitude and CBBA bundles Future Work, **reopened 2026-10-19** as buffer items 12–13 | done |
 | 7 | **Learned commitment policy** — seam, campaign, gym env, PPO (ADRs 0011, 0015) | **done** (Finding 33: matched result) |
 | 8 | **Trust-aware bidding** — latent defects, cross-checks, EWMA, alerts (ADR 0012) | **done** (Findings 25, 36; badge 2026-10-19) |
 | 9 | Full experiment campaign + paper draft | |
@@ -178,6 +178,8 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 9 | **Scripted demo scenarios** in `backend/scenarios/` (the plan's `demo_city`, `stress_burst`) | Step 4's last item; a fixed demo world for the viva | 0.5–1 d | planned |
 | 10 | *Lowest value:* the selected drone's reserved cells and separation-event markers (ADR 0014) | Makes Finding 32 visible; nothing depends on it | 0.5 d | optional |
 | 11 | Small cleanups: delete `frontend/public/icons.svg`, a stub note for the missing ADR 0004, stale status rows | Tidiness | < 0.5 h | **done** 2026-10-19 |
+| 12 | **2.5D altitude** (reopened 2026-10-19): vertical edges in `Grid.neighbors()`, `drain_climb`, layered no-fly zones, climb / wait / detour, level approach for inspection, schema + dashboard. ADR first; a campaign against Finding 32's one-cell residue (ask before running) | Finding 32's separation residue is drones one cell apart, which a second layer can separate | 1–2 d + 0.5 d defect slack | planned |
+| 13 | **CBBA task bundles** (reopened 2026-10-19): bundle construction on `Drone.bundle`, a sortie floor over whole bundles, commitment semantics for bundles. ADR first; compared against greedy, which stays the auction under study (ADR 0001). Campaign asked first | The "why not CBBA?" reviewer question, answered with data | 3–4 d + 0.5 d defect slack, highest risk | planned |
 
 Order, revised 2026-10-18 after item 1: the 20-seed reruns → 5 → paper
 skeleton → 2, 3, 4 together as one demo batch → 6a or 6b. Items 5 and 6a are
@@ -191,6 +193,11 @@ paper. 6b is back in, followed by items 7–11 (none needs a campaign; 6b may ne
 a re-run of the baselines on the new assets, and that is asked first). 2.5D and
 CBBA stay Future Work unless Ekansh reopens them.
 
+**Reopened 2026-10-19 (Ekansh):** 2.5D and CBBA are back as items 12 and 13,
+after the cleanup and items 6b–10. Together the list is ~8–12 days against ~11
+available, so CBBA, the riskiest, goes last and is the one to cut if the paper's
+November start is at risk. Neither is a novelty claim (ADR 0005).
+
 ## Deferred items → the seam that supports them
 
 Nothing here should be built early. Each already has a seam, so landing it later
@@ -203,8 +210,8 @@ is additive rather than a refactor.
 | Trust scores | `trust.py` (built, ADR 0012); `TrustConfig` off by default | Step 8 |
 | Comms range / dropout | `comms.py` + `Simulation._step_comms` | **done** (ADR 0013) |
 | Space-time reservations | `ReservationTable`, `PathPlanner.plan_timed` (ADR 0014) | **done** (Finding 32) |
-| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | **Future Work** (decided 2026-10-18: the paper's motivation for it is Finding 32's one-cell residue) |
-| Task bundles (CBBA) | `Drone.bundle` | **Future Work** (decided 2026-10-14) |
+| 2.5D altitude | vertical-edge branch in `Grid.neighbors()` | buffer item 12 (reopened 2026-10-19; was Future Work from 2026-10-18) |
+| Task bundles (CBBA) | `Drone.bundle` | buffer item 13 (reopened 2026-10-19; was Future Work from 2026-10-14) |
 | Bid explainability panel | `Bid.components` | **done in Step 3** |
 | Maintenance alerts | built (ADR 0012); dashboard badge still to do (frontend) | Step 8 |
 | Two-tier coarse/fine grid knowledge | — | **likely Future Work** (ADR 0005) |
