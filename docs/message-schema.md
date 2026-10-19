@@ -34,9 +34,9 @@ Carries the static payload so it is never repeated:
 |---|---|
 | `schema_version` | Reject the connection if it exceeds what the client knows |
 | `sim_id` | Run id, matches the metrics `run_id` |
-| `config` | Tick rate, grid dimensions + origin + `cell_size_deg`, safety thresholds |
+| `config` | Tick rate, grid dimensions + origin + `cell_size_deg`, safety thresholds, `trust_enabled`, `comms_enabled` (range circles are drawn only when on) |
 | `obstacles` | `[x, y]` cells, layer 0. ~1500 entries — the biggest payload in the protocol |
-| `base_stations` | Position, comms range in metres, charging slots |
+| `base_stations` | Position, *direct* comms range in metres (north-south cell size × `range_cells`; relay carries contact further), charging slots |
 | `assets` | **Static** metadata: type, position, criticality, close-inspection flag |
 
 Safety thresholds are sent so the dashboard can draw the bid floor on battery bars
@@ -47,7 +47,8 @@ rather than hardcoding a number that might drift from the backend.
 Measured at **~8.7 KB**. Contains only what changes:
 
 - `drones` — position, state, battery, trust, `maintenance` (`ok` / `alerted` /
-  `in_service`; an alert stands until servicing clears it), heading, task,
+  `in_service`; an alert stands until servicing clears it), `in_contact` (ground
+  hears it this tick, directly or by relay; always true with comms off), heading, task,
   `path_rev`, `path`, ETA
 - `assets` — **mutable fields only**: `uncertainty`, `info_value`, `last_inspected_tick`
 - `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound

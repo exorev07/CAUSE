@@ -360,6 +360,11 @@ input[type='range'] {
   color: #cbd5e1;
   border: 1px solid #94a3b866;
 }
+.maint-badge.no-link {
+  background: transparent;
+  color: #94a3b8;
+  border: 1px dashed #94a3b866;
+}
 
 .floor-note {
   font-size: 10px;
@@ -527,6 +532,15 @@ input[type='range'] {
 /* With a drone selected, the rest of the fleet recedes but stays visible. */
 .drone-icon.dimmed {
   opacity: 0.4;
+}
+
+/* Out of contact (comms on): ground cannot hear it. The map still shows the
+   true position (the server sees everything); a real ground station would not. */
+.drone-icon.no-link {
+  filter: grayscale(1);
+}
+.drone-icon.no-link:not(.dimmed) {
+  opacity: 0.65;
 }
 
 /* The drone number, offset so it never sits on top of the arrow. */

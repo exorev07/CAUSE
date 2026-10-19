@@ -78,7 +78,7 @@ function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIc
       : `<span class="drone-maint ${drone.maintenance}">${drone.maintenance === 'alerted' ? '!' : 'S'}</span>`;
 
   const html = `
-    <div class="drone-icon ${dimmed ? 'dimmed' : ''}" style="width:${size}px;height:${size}px">
+    <div class="drone-icon ${dimmed ? 'dimmed' : ''} ${drone.in_contact ? '' : 'no-link'}" style="width:${size}px;height:${size}px">
       <svg viewBox="0 0 24 24" width="${size}" height="${size}">
         ${pulse}${ring}${body}
       </svg>
@@ -100,7 +100,7 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
   const icon = useMemo(
     () => buildIcon(drone, selected, dimmed),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drone.id, drone.state, drone.maintenance, selected, dimmed],
+    [drone.id, drone.state, drone.maintenance, drone.in_contact, selected, dimmed],
   );
 
   return (
@@ -115,6 +115,12 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
         <br />
         battery {drone.battery.toFixed(1)}%
         <br />
+        {!drone.in_contact && (
+          <>
+            out of contact with ground
+            <br />
+          </>
+        )}
         {drone.maintenance !== 'ok' && (
           <>
             {drone.maintenance === 'alerted' ? 'service recommended' : 'withdrawn for service'}{' '}

@@ -114,6 +114,7 @@ function DroneRow({
         <strong>{drone.id}</strong>
         <span className="muted">{drone.state}</span>
         <MaintenanceBadge state={drone.maintenance} />
+        {!drone.in_contact && <span className="maint-badge no-link">no link</span>}
         <span className="spacer" />
         <span className="muted small">{drone.tasks_completed} done</span>
       </div>

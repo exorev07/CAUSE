@@ -46,11 +46,14 @@ export interface ConfigInfo {
   /** Off: every trust score stays at 1.0, so the trust bar is hidden. */
   trust_enabled: boolean;
   trust_alert_threshold: number;
+  /** Off: every drone hears ground, so the base range circles are not drawn. */
+  comms_enabled: boolean;
 }
 
 export interface BaseStationInfo {
   id: string;
   pos: LatLon;
+  /** Direct range only; drones relay contact beyond it (ADR 0013). */
   comms_range_m: number;
   slots: number;
 }
@@ -85,6 +88,8 @@ export interface DroneFrame {
   battery: number;
   trust: number;
   maintenance: MaintenanceStateName;
+  /** Ground hears this drone this tick, directly or by relay. Always true with comms off. */
+  in_contact: boolean;
   speed: number;
   heading: number;
   task_id: string | null;

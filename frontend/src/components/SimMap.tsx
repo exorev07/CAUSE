@@ -178,8 +178,9 @@ export function SimMap({
         </Polygon>
       ))}
 
-      {/* Comms range around each base — makes the range-limited design visible. */}
-      {init.base_stations.map((base) => (
+      {/* Direct comms range around each base, only when comms are range-limited.
+          Drones outside it can still be in contact by relay; the marker says which. */}
+      {init.config.comms_enabled && init.base_stations.map((base) => (
         <Circle
           key={`range-${base.id}`}
           center={base.pos}

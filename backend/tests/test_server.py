@@ -145,6 +145,35 @@ def test_maintenance_badge_reports_flagged_drones(pull: bool, expected: str) -> 
         assert frame[flagged].maintenance == "ok"
 
 
+def test_comms_overlay_is_off_with_comms_off() -> None:
+    sim = make_simulation(seed=4)
+    sim.run(100)
+    assert not commands.build_init_frame(sim).config.comms_enabled
+    assert all(d.in_contact for d in commands.build_state_frame(sim).drones)
+
+
+def test_comms_overlay_reports_who_ground_hears() -> None:
+    """`in_contact` is the tick's topology, relay included: a drone may be outside
+    every base's circle and still in contact through a peer."""
+    sim = make_simulation(seed=4, preset="demo_comms")
+    init = commands.build_init_frame(sim)
+    assert init.config.comms_enabled
+    cells = sim.config.comms.range_cells
+    assert init.base_stations[0].comms_range_m == pytest.approx(cells * 0.00018 * 111_320)
+
+    seen_out = False
+    for _ in range(600):
+        sim.tick()
+        topology = sim.topology
+        assert topology is not None
+        frame = commands.build_state_frame(sim)
+        assert {d.id: d.in_contact for d in frame.drones} == {
+            d: topology.ground_knows(d) for d in sim.state.drones
+        }
+        seen_out = seen_out or not all(d.in_contact for d in frame.drones)
+    assert seen_out, "no drone ever left contact; the overlay would never show anything"
+
+
 def test_frame_stays_small(client) -> None:
     """Full frames are only viable while they stay cheap. ~9 KB observed."""
     with client.websocket_connect("/ws") as ws:
@@ -325,6 +354,8 @@ def test_demo_preset_turns_trust_on_and_a_typo_fails() -> None:
     sim = make_simulation(seed=4, preset="demo")
     assert commands.build_init_frame(sim).config.trust_enabled
     assert sim.config.anomalies.rate > 0
+    # Recordings replay by preset name: comms must stay off in `demo` itself.
+    assert not sim.config.comms.enabled
     assert not commands.build_init_frame(make_simulation(seed=4)).config.trust_enabled
     with pytest.raises(ValueError, match="CAUSE_PRESET"):
         Hub(preset="dmeo")

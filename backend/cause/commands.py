@@ -45,6 +45,10 @@ from .tasks import inject_region_priority
 from .trust import maintenance_state
 from .types import Event, EventKind, NoFlyZone, ShockRecord, SimState, TaskStatus
 
+# Metres per degree of latitude. Cells are square in degrees, so this is a
+# cell's north-south size; east-west it is ~7% shorter at Raipur's latitude.
+M_PER_DEG = 111_320.0
+
 if TYPE_CHECKING:
     from .sim import Simulation
 
@@ -76,13 +80,15 @@ def build_init_frame(sim: Simulation) -> InitFrame:
             max_wind_speed=config.safety.max_wind_speed,
             trust_enabled=config.trust.update_trust,
             trust_alert_threshold=config.trust.alert_threshold,
+            comms_enabled=config.comms.enabled,
         ),
         obstacles=grid.obstacle_cells(),
         base_stations=[
             BaseStationInfo(
                 id=b.id,
                 pos=grid.cell_to_latlon(b.cell),
-                comms_range_m=config.comms.range_cells * 20.0,  # ~20 m per cell; ADR 0013
+                # Direct range only; relay carries contact further (ADR 0013).
+                comms_range_m=config.comms.range_cells * config.grid.cell_size_deg * M_PER_DEG,
                 slots=b.slots,
             )
             for b in sim.state.base_stations
@@ -114,6 +120,7 @@ def build_state_frame(
     grid = sim.grid
     known = known_path_revs or {}
 
+    topology = sim.topology
     drones: list[DroneFrame] = []
     for drone in state.drones.values():
         send_path = known.get(drone.id) != drone.path_rev
@@ -131,6 +138,7 @@ def build_state_frame(
                 battery=round(drone.battery, 2),
                 trust=round(drone.trust, 3),
                 maintenance=maintenance_state(drone).value,
+                in_contact=topology is None or topology.ground_knows(drone.id),
                 speed=drone.speed,
                 heading=round(drone.heading, 1),
                 task_id=drone.current_task_id,

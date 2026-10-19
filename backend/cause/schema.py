@@ -49,6 +49,9 @@ class ConfigInfo(BaseModel):
     # drone sits at 1.0 and a trust bar would be noise, so the client hides it.
     trust_enabled: bool = False
     trust_alert_threshold: float = 0.7
+    # Off, every drone hears ground instantly and the base range circles would
+    # suggest a limit that does not exist, so the client draws them only when on.
+    comms_enabled: bool = False
 
 
 class BaseStationInfo(BaseModel):
@@ -92,6 +95,9 @@ class DroneFrame(BaseModel):
     trust: float
     # MaintenanceState: "ok" | "alerted" | "in_service" (ADR 0012).
     maintenance: str = "ok"
+    # Whether ground hears this drone this tick, directly or by relay (ADR 0013).
+    # Always true with comms off.
+    in_contact: bool = True
     speed: float
     heading: float
     task_id: str | None = None

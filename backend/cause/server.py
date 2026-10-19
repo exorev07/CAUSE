@@ -8,6 +8,7 @@ Run:
     PYTHONPATH=backend python -m uvicorn cause.server:app --reload
 
 `CAUSE_PRESET=demo` starts the world the demo needs (trust and anomalies on);
+`CAUSE_PRESET=demo_comms` adds range-limited comms, for the comms overlay;
 unset, the server runs the nominal config every experiment starts from.
 """
 
@@ -27,7 +28,7 @@ from pydantic import ValidationError
 
 from . import commands
 from .bidding.fixed import FixedFormulaBidPolicy
-from .config import AnomalyConfig, SimConfig, TrustConfig
+from .config import AnomalyConfig, CommsConfig, SimConfig, TrustConfig
 from .metrics import MetricsLogger
 from .schema import (
     Ack,
@@ -64,9 +65,21 @@ def _demo(config: SimConfig) -> SimConfig:
     return replace(config, trust=trust, anomalies=replace(AnomalyConfig(), rate=0.003))
 
 
+def _demo_comms(config: SimConfig) -> SimConfig:
+    """The demo world with range-limited comms (ADR 0013), for the comms overlay.
+
+    A separate preset rather than a change to `demo`: recordings replay by preset
+    name, so changing `demo` would make every saved demo recording drift. The
+    default range (60 cells, relay on) leaves ~17% of drone-ticks out of contact
+    in the `anomaly` world (Finding 30), visible without greying out the fleet.
+    """
+    return replace(_demo(config), comms=replace(CommsConfig(), enabled=True))
+
+
 PRESETS: dict[str, Callable[[SimConfig], SimConfig]] = {
     "nominal": lambda config: config,
     "demo": _demo,
+    "demo_comms": _demo_comms,
 }
 
 
