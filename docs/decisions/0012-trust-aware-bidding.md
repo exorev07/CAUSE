@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off; targeted cross-checks pre-registered as a follow-up variant (§11, 2026-10-19) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
@@ -211,6 +211,93 @@ disclosed miss, not a pass**, and make the model citable.
 - **The sweep is descriptive.** It does not re-grade the gate: if a lower share
   comes in under 10%, the paper reports that alongside the miss at 10%, not in
   place of it.
+
+### 11. Follow-up variant: targeted cross-checks (buffer 6a, 2026-10-19)
+
+*Design and thresholds committed before any code or run. The
+parameter choices (5% share, `suspect_below` 0.9) were set in advance.*
+
+Finding 25 left a gap between two thresholds: time to flag needs a share of
+~10%, latency needs ≤ 5%. This variant tests whether *where* the checks go can
+close it. **It is reported beside Finding 25, never in place of it**: the 10%
+uniform result stays the pre-registered outcome of claim #2.
+
+**Why targeting should help (estimate, written before running).** In the
+saturated world a drone inspects about every 36 ticks, and a degraded sensor
+fails a cross-check ~84% of the time (bias −0.25, sd 0.15, agree within 0.1).
+An alert needs two disagreements (trust 1.0 → 0.8 → 0.64 < 0.7). At a uniform
+5% share the second disagreement costs as long a wait as the first, ~700
+ticks. If a drone with a recent disagreement has *every* inspection checked,
+the second costs one inspection plus its verification, ~100–150 ticks. A
+healthy drone almost never disagrees (0 false alerts at k = 0, Finding 25), so
+the extra checks should cost close to nothing.
+
+**Mechanism.** One audit share for everyone, as now, plus full checking of
+suspects:
+
+- A drone is a **suspect** while its trust is below `suspect_below` = **0.9**.
+  One disagreement makes a drone a suspect (1.0 → 0.8). It takes four agreements
+  to clear (0.84, 0.87, 0.90, 0.92).
+- An inspection is cross-checked if `_stable_unit(seed, task) < share`, where
+  the share is `suspect_share` = **1.0** for a suspect and the base share for
+  everyone else. The hash is the same one used today, so the uniform checks are
+  a subset of the targeted ones, and `suspect_share = 0` reproduces Finding 25
+  bit for bit.
+- The decision is made at settle time (`sim._settle`), when the inspecting
+  drone is known. The **base share is kept** because faults begin at seeded
+  ticks between 500 and 1500. Targeting only drones whose evidence is thin would
+  stop checking a drone with a long clean record just before its sensor fails.
+- **Ceiling condition `oracle05`:** a 5% base share, plus every inspection by
+  a drone that is actually faulty, from fault onset. This is as fast as any
+  targeting rule can flag at that base share. It is reported, not graded.
+
+New `TrustConfig` fields, all off by default: `suspect_share` (0.0),
+`suspect_below` (0.9), `crosscheck_oracle` (False).
+
+**Campaign** `experiments/configs/trust_targeted.yaml`: `urgency+preempt`,
+worlds `anomaly` and `anomaly_spare`, 0–3 faulty drones, 20 seeds, 4000 ticks,
+with defects, sensing and faults exactly as in §10. Conditions: `none`,
+`full05` (uniform, for the bitcheck and the pairing), `tgt03` / `tgt05` /
+`tgt10` (targeted, base share 3/5/10%) and `oracle05`. That is 2 × 6 × 4 × 20 =
+960 runs. **Bitcheck:** every `none` and `full05` run must reproduce
+`data/runs/trust_readings/` exactly.
+
+**Pre-registered share: 5%.** This is the largest share at which Finding 25's
+uniform checks met the latency limit (+8.5%). It was picked from published
+results, before any targeted run. The 3% and 10% rows are descriptive, as in §10.
+
+**Thresholds (fixed before running).** The §9 table is unchanged: saturated
+world, `tgt05`, 1–2 faulty drones pooled, 20 seeds:
+
+| | threshold |
+|---|---|
+| faulty drones flagged within the run | ≥ 80% |
+| median time to flag | ≤ 600 ticks |
+| false alerts on healthy drones | ≤ 0.1 per run |
+| routine-latency cost vs `none` | ≤ 10% |
+| false clears vs `none` | ≥ 30% fewer |
+
+Secondary hypotheses (each reported as pass or fail):
+
+- **H2, mechanism:** median time to flag for `tgt05` is ≥ 30% below `full05`'s.
+- **H3, no healthy-fleet cost:** at k = 0, `tgt05`'s latency is within 1
+  percentage point of `full05`'s.
+- **H4, spare world:** `tgt05` flags ≥ 80% of faulty drones in `anomaly_spare`.
+  Uniform 5% flagged 73%.
+
+**Prediction:** latency of about +9%, so it passes. The median time to flag is
+likely between 500 and 750, so that threshold is roughly a coin flip. The other
+three should pass.
+
+**Decision rules.** Whatever the outcome, it becomes a new finding, cited as a
+follow-up variant. There is **no tuning round**: `suspect_below`,
+`suspect_share` and the 5% share stay as above even if the result misses
+narrowly, for the same reason the PPO tuning round was declined (Finding 33).
+
+**Rejected: a plausibility check on readings.** A degraded sensor reads
+negative deviations that a healthy one almost never produces, so a range check
+would flag it with no cross-check at all. That result would come from the noise
+model fixed in §9, not from the fleet, and it would make claim #2 trivial.
 
 ## Consequences
 
