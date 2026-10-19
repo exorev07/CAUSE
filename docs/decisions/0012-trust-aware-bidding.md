@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off; targeted cross-checks pre-registered as a follow-up variant (§11, 2026-10-19) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off; targeted cross-checks (§11, follow-up variant): 3 of 5 at the graded 5% base share, an oracle passes 5 of 5 (Finding 36) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
@@ -293,6 +293,11 @@ three should pass.
 follow-up variant. There is **no tuning round**: `suspect_below`,
 `suspect_share` and the 5% share stay as above even if the result misses
 narrowly, for the same reason the PPO tuning round was declined (Finding 33).
+
+**Result (Finding 36):** 3 of 5, a fail on time to flag (789) and false
+alerts (0.12). H2 fails (−27%), H3 and H4 pass. The oracle passes all five,
+so the remaining gap is in noticing a faulty drone's first disagreement, which
+a disagreement-triggered rule cannot shorten.
 
 **Rejected: a plausibility check on readings.** A degraded sensor reads
 negative deviations that a healthy one almost never produces, so a range check
