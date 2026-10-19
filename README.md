@@ -83,9 +83,6 @@ trust-weighted bids. A follow-up variant that checks every inspection by a
 suspect drone also passed 3 of 5 (Finding 36): an oracle shows the remaining
 gap is the wait for a faulty drone's first disagreement.
 
-Next: the claim #1 framing (study-led, learning optional), the dashboard trust
-badge, and the paper draft.
-
 ## Layout
 
 ```
