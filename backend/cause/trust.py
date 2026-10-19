@@ -131,11 +131,22 @@ def read(
     return reading
 
 
-def should_crosscheck(seed: int, task_id: str, config: TrustConfig) -> bool:
-    """Whether this inspection gets an independent second opinion."""
-    return config.crosscheck_share > 0.0 and (
-        _stable_unit(str(seed), task_id) < config.crosscheck_share
-    )
+def should_crosscheck(
+    seed: int, task_id: str, config: TrustConfig, drone: Drone | None = None
+) -> bool:
+    """Whether this inspection gets an independent second opinion.
+
+    A suspect (or, for the ceiling, a truly faulty) inspector raises the share,
+    but against the same hash, so the uniform picks stay a subset and a fault
+    that begins after a clean record is still caught by the base audit.
+    """
+    share = config.crosscheck_share
+    if drone is not None:
+        if config.crosscheck_oracle and drone.faulty_since is not None:
+            return True
+        if config.suspect_share > 0.0 and drone.trust < config.suspect_below:
+            share = max(share, config.suspect_share)
+    return share > 0.0 and _stable_unit(str(seed), task_id) < share
 
 
 # -- cross-checks and the trust score -------------------------------------------

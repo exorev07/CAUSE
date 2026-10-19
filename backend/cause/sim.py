@@ -1457,7 +1457,8 @@ class Simulation:
         cfg = self.config.trust
         reports = self.state.crosschecks.get(task.asset_id)
         if reports is None:
-            if not trust_mod.should_crosscheck(self.config.seed, task.id, cfg):
+            inspector = self.state.drones[drone_id]
+            if not trust_mod.should_crosscheck(self.config.seed, task.id, cfg, inspector):
                 self._repair_if_found(task.asset_id)
                 return
             reports = self.state.crosschecks[task.asset_id] = []

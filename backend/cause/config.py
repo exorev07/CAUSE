@@ -200,6 +200,13 @@ class TrustConfig:
     fault_onset_min: int = 500  # faults begin at a seeded tick in this range
     fault_onset_max: int = 1500
     crosscheck_share: float = 0.0  # inspections given an independent second opinion
+    # Targeted checks (ADR 0012 section 11): a drone whose trust is below
+    # `suspect_below` has this share of its inspections checked instead. 0 is
+    # off, which reproduces the uniform share bit for bit.
+    suspect_share: float = 0.0
+    suspect_below: float = 0.9  # one disagreement (1.0 -> 0.8) makes a suspect
+    # Ceiling only: check every inspection by a drone that is actually faulty.
+    crosscheck_oracle: bool = False
     update_trust: bool = False  # cross-checks move trust scores (and can alert)
     ewma_alpha: float = 0.2
     alert_threshold: float = 0.7

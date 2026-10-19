@@ -14,7 +14,7 @@ import pytest
 from cause import trust
 from cause.config import AnomalyConfig, SimConfig, TrustConfig
 from cause.sim import Simulation, build_policy
-from cause.types import DefectRecord, TaskStatus
+from cause.types import DefectRecord, Drone, TaskStatus
 
 
 def with_trust(seed: int = 4, **fields) -> SimConfig:
@@ -140,6 +140,45 @@ def test_crosscheck_choice_is_a_stable_hash() -> None:
     assert picks == [trust.should_crosscheck(1, f"task-{i:05d}", config) for i in range(2000)]
     assert 0.25 < sum(picks) / len(picks) < 0.35
     assert not trust.should_crosscheck(1, "task-00001", TrustConfig(crosscheck_share=0.0))
+
+
+def test_suspects_are_checked_more_and_the_audit_stays_a_subset() -> None:
+    """ADR 0012 section 11: targeting only adds checks. The uniform picks are
+    kept (same hash), a trusted drone sees the base share, a suspect the raised
+    one, and the oracle checks a faulty drone every time."""
+    config = TrustConfig(crosscheck_share=0.05, suspect_share=1.0, suspect_below=0.9)
+    ids = [f"task-{i:05d}" for i in range(2000)]
+    trusted, suspect, faulty = (
+        Drone(id=f"d{i}", pos=(0.0, 0.0, 0), home_base=(0, 0, 0)) for i in range(3)
+    )
+    suspect.trust = 0.8
+    faulty.faulty_since = 100
+
+    base = [trust.should_crosscheck(1, t, config) for t in ids]
+    assert base == [trust.should_crosscheck(1, t, config, trusted) for t in ids]
+    assert base == [trust.should_crosscheck(1, t, config, faulty) for t in ids]
+    assert all(trust.should_crosscheck(1, t, config, suspect) for t in ids)
+
+    partial = replace(config, suspect_share=0.3)
+    raised = [trust.should_crosscheck(1, t, partial, suspect) for t in ids]
+    assert all(r for b, r in zip(base, raised, strict=True) if b)
+    assert 0.25 < sum(raised) / len(raised) < 0.35
+
+    oracle = replace(config, suspect_share=0.0, crosscheck_oracle=True)
+    assert all(trust.should_crosscheck(1, t, oracle, faulty) for t in ids)
+    assert base == [trust.should_crosscheck(1, t, oracle, suspect) for t in ids]
+
+
+def test_targeted_checks_flag_faulty_drones_at_a_low_base_share() -> None:
+    config = with_trust(
+        defect_rate=0.01, faulty_drones=2, sensing="reading", crosscheck_share=0.05,
+        suspect_share=1.0, update_trust=True, maintenance_pull=True,
+        fault_onset_min=200, fault_onset_max=400,
+    )
+    sim = Simulation(config, policy=build_policy("urgency", config))
+    sim.run(3000)
+    faulty = set(sim.state.fault_onsets)
+    assert faulty and faulty <= {a.drone_id for a in sim.state.maintenance_alerts}
 
 
 # -- trust and alerts ---------------------------------------------------------------
