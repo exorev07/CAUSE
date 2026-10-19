@@ -1,0 +1,79 @@
+# Preemption dose-response (roadmap buffer item 5): how severe must an anomaly be
+# before pulling a drone off routine work pays?
+#
+#   python experiments/run_experiment.py --config experiments/configs/preempt_dose.yaml --jobs 8
+#   python experiments/dose.py --runs data/runs/preempt_dose
+#
+# The dose is `commitment.preempt_min_severity`: preempt only for an anomaly whose
+# magnitude x criticality reaches the bar. Bars are severity quantiles, so the
+# x-axis reads as the share of anomalies eligible for preemption: 0 -> 100%
+# (today's `preempt`), 0.25 -> ~80%, 0.33 -> ~60%, 0.41 -> ~40%, 0.52 -> ~20%,
+# 0.61 -> ~10%, 2.0 -> 0% (exactly `urgency`, test_commitment.py).
+#
+# Regimes: `anomaly` and `anomaly_scarce` were pre-registered, chosen from a
+# misread of commitment_v2. Preemption fires ~27 times a run in `anomaly` and
+# `anomaly_sparse`, only ~2 in `anomaly_scarce` and `anomaly_spare`. Scarce is
+# kept as pre-registered and reported as near-degenerate; `anomaly_sparse` was
+# added after the first 280 runs had been seen (2026-10-19), with the same
+# hypotheses and criteria unchanged.
+#
+# Pre-registered (2026-10-19, before any run). Paired by seed (same anomaly
+# stream), p < 0.05, in each regime:
+#   H1 Preempting for everything is not needed: some bar in (0, 2.0) keeps
+#      weighted anomaly response within 5% of bar 0 (mean) while preempting
+#      significantly less.
+#   H2 The severe tier (severity >= 0.52) is answered no more than 5% slower
+#      (mean) at bar 0.52 than at bar 0: the mild preemptions dropped were not
+#      what kept it fast.
+#   H3 Routine cost falls as the bar rises: mean task latency is lower at bar
+#      0.52 than at bar 0.
+# Readout: the smallest eligible share that keeps >= 90% of bar 0's weighted
+# response gain over bar 2.0 -- "where preemption stops paying".
+
+name: preempt_dose
+policies: [urgency+preempt]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_sev25:         {base: anomaly, overrides: {commitment.preempt_min_severity: 0.25}}
+  anomaly_sev33:         {base: anomaly, overrides: {commitment.preempt_min_severity: 0.33}}
+  anomaly_sev41:         {base: anomaly, overrides: {commitment.preempt_min_severity: 0.41}}
+  anomaly_sev52:         {base: anomaly, overrides: {commitment.preempt_min_severity: 0.52}}
+  anomaly_sev61:         {base: anomaly, overrides: {commitment.preempt_min_severity: 0.61}}
+  anomaly_never:         {base: anomaly, overrides: {commitment.preempt_min_severity: 2.0}}
+  anomaly_scarce_sev25:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 0.25}}
+  anomaly_scarce_sev33:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 0.33}}
+  anomaly_scarce_sev41:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 0.41}}
+  anomaly_scarce_sev52:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 0.52}}
+  anomaly_scarce_sev61:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 0.61}}
+  anomaly_scarce_never:  {base: anomaly_scarce, overrides: {commitment.preempt_min_severity: 2.0}}
+  anomaly_sparse_sev25:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 0.25}}
+  anomaly_sparse_sev33:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 0.33}}
+  anomaly_sparse_sev41:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 0.41}}
+  anomaly_sparse_sev52:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 0.52}}
+  anomaly_sparse_sev61:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 0.61}}
+  anomaly_sparse_never:  {base: anomaly_sparse, overrides: {commitment.preempt_min_severity: 2.0}}
+
+scenarios:
+  - anomaly
+  - anomaly_sev25
+  - anomaly_sev33
+  - anomaly_sev41
+  - anomaly_sev52
+  - anomaly_sev61
+  - anomaly_never
+  - anomaly_scarce
+  - anomaly_scarce_sev25
+  - anomaly_scarce_sev33
+  - anomaly_scarce_sev41
+  - anomaly_scarce_sev52
+  - anomaly_scarce_sev61
+  - anomaly_scarce_never
+  - anomaly_sparse
+  - anomaly_sparse_sev25
+  - anomaly_sparse_sev33
+  - anomaly_sparse_sev41
+  - anomaly_sparse_sev52
+  - anomaly_sparse_sev61
+  - anomaly_sparse_never

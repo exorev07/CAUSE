@@ -168,6 +168,11 @@ class CommitmentConfig:
     # Recharge trips are counted over this window: long enough to span a few
     # charge cycles, short enough to notice a regime change within a run.
     recharge_window: int = 500
+    # Preempt only for an anomaly at least this severe (magnitude x criticality,
+    # `anomalies.open_severity`). The dose-response sweep (roadmap buffer item 5)
+    # moves it to find where pulling a drone off routine work stops paying. At
+    # 0.0 every open anomaly qualifies: the behaviour every earlier run used.
+    preempt_min_severity: float = 0.0
 
 
 @dataclass(frozen=True)

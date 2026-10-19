@@ -62,6 +62,27 @@ def is_open(state: SimState, asset_id: str) -> bool:
     return any(r.asset_id == asset_id and r.resolved_tick is None for r in state.anomalies)
 
 
+def severity(record: AnomalyRecord) -> float:
+    """Uncertainty injected times what the asset is worth: the alert's info value.
+
+    Both factors are on the alert itself, so a ground station knows it the moment
+    the alert arrives, before any drone has looked.
+    """
+    return record.magnitude * record.criticality
+
+
+def open_severity(state: SimState, asset_id: str) -> float:
+    """The most severe unanswered anomaly on this asset, or 0.0 if there is none."""
+    return max(
+        (
+            severity(r)
+            for r in state.anomalies
+            if r.asset_id == asset_id and r.resolved_tick is None
+        ),
+        default=0.0,
+    )
+
+
 def resolve(state: SimState, asset_id: str, tick: int) -> None:
     """An inspection of this asset answers every anomaly still open on it.
 

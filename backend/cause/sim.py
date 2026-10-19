@@ -920,12 +920,19 @@ class Simulation:
         """
         if not self.commitment.preempt:
             return
+        min_severity = self.config.commitment.preempt_min_severity
         for task in list(self.state.tasks.values()):
             if task.status != TaskStatus.OPEN and not any(
                 task.id in known for known in self._comp_open.values()
             ):
                 continue  # nobody believes it open (with comms off: not OPEN)
             if not self._is_urgent(task):
+                continue
+            # Still urgent below the bar (bids and the reserve treat it so); it
+            # just does not justify dropping someone's routine work.
+            if min_severity > 0.0 and (
+                anomalies_mod.open_severity(self.state, task.asset_id) < min_severity
+            ):
                 continue
             best: Drone | None = None
             best_cost = 0.0

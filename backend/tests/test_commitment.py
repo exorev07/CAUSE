@@ -7,6 +7,7 @@ drone on a sortie the floor would refuse.
 
 from __future__ import annotations
 
+import csv
 from dataclasses import replace
 
 import pytest
@@ -24,6 +25,7 @@ from cause.bidding.fixed import UrgencyBidPolicy
 from cause.bidding.idle import FleetEnergy, HoldIdlePolicy
 from cause.bidding.policy import BidContext, Observation, TaskView
 from cause.config import AnomalyConfig, AssetConfig, SimConfig
+from cause.metrics import MetricsLogger
 from cause.sim import (
     Simulation,
     build_commitment_policy,
@@ -159,6 +161,71 @@ def test_preemption_speeds_up_anomaly_response() -> None:
         sim.run(3000)
         results[policy.name] = summary_of(sim)["weighted_anomaly_response_ticks"]
     assert results["preempt"] < results["none"]
+
+
+def with_min_severity(config: SimConfig, threshold: float) -> SimConfig:
+    return replace(config, commitment=replace(config.commitment,
+                                              preempt_min_severity=threshold))
+
+
+class SeveritySpy(Simulation):
+    """Records the severity of the anomaly behind every preemption."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.severities: list[float] = []
+
+    def _assign(self, award) -> None:
+        if award.components.get("preempted"):
+            task = self.state.tasks[award.task_id]
+            self.severities.append(anomalies.open_severity(self.state, task.asset_id))
+        super()._assign(award)
+
+
+def test_preemption_threshold_only_preempts_for_severe_anomalies() -> None:
+    threshold = 0.35
+    config = with_min_severity(loaded(), threshold)
+    sim = SeveritySpy(config, policy=build_policy("urgency", config),
+                      commitment_policy=PreemptPolicy())
+    sim.run(2500)
+    assert sim.severities, "nothing preempted -- the test proves nothing"
+    assert min(sim.severities) >= threshold
+    # And the bar actually removed some: the same run unfiltered preempts more.
+    unfiltered = SeveritySpy(loaded(), policy=build_policy("urgency", loaded()),
+                             commitment_policy=PreemptPolicy())
+    unfiltered.run(2500)
+    assert min(unfiltered.severities) < threshold
+
+
+def test_an_unreachable_threshold_is_exactly_no_preemption() -> None:
+    # The sweep's far end must be the `urgency` baseline itself, not an
+    # approximation of it, or the dose-response curve has no anchored zero.
+    config = loaded()
+    off = Simulation(config, policy=build_policy("urgency", config))
+    capped = with_min_severity(config, 2.0)  # severity is at most 0.9 x 1.0
+    never = Simulation(capped, policy=build_policy("urgency", capped),
+                       commitment_policy=PreemptPolicy())
+    off.run(1500)
+    never.run(1500)
+    assert never.state.preemptions == 0
+    assert off.metrics.rows == never.metrics.rows
+    assert summary_of(off) == summary_of(never)
+
+
+def test_anomalies_csv_has_one_row_per_anomaly(tmp_path) -> None:
+    config = loaded()
+    sim = Simulation(config, policy=build_policy("urgency", config),
+                     metrics=MetricsLogger(run_dir=tmp_path))
+    sim.run(800)
+    sim.metrics.finalise(sim.state, config, "urgency")
+    rows = list(csv.DictReader((tmp_path / "anomalies.csv").open(encoding="utf-8")))
+    assert len(rows) == len(sim.state.anomalies) > 0
+    for row, record in zip(rows, sim.state.anomalies, strict=True):
+        assert float(row["severity"]) == pytest.approx(anomalies.severity(record), abs=1e-6)
+        if record.resolved_tick is None:
+            assert row["response_ticks"] == ""
+        else:
+            assert int(row["response_ticks"]) == record.resolved_tick - record.tick
 
 
 # -- reserve ---------------------------------------------------------------

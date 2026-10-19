@@ -32,6 +32,7 @@ containing:
 | `ticks.csv` | per tick | time-series figures (uncertainty, recovery curves) |
 | `tasks.csv` | per task | latency distributions, wait vs. service breakdown |
 | `drones.csv` | per drone | load balance, energy |
+| `anomalies.csv` | per anomaly | response by severity (magnitude × criticality); empty without anomalies |
 | `config.json` | once | the exact config that produced this run |
 | `summary.json` | once | the headline numbers `analyze.py` aggregates |
 
@@ -51,6 +52,7 @@ plus command log fully determines it.
 | `shock.yaml` | 240 | recovery after a whole-map or regional shock (Finding 26). Analyse with `recovery.py`, below |
 | `comms.yaml` | 1080 | range-limited comms (ADR 0013): R = 80/60/40/25, 20% dropout, relay off, in `nominal` and `anomaly` (Finding 30; `data/runs/comms/` is current, `comms_v1/` predates the lost-link fix and is not citable). Analyse with `--baseline nearest` |
 | `optimal.yaml` | 320 | greedy vs optimal (Hungarian) winner determination on the same bids, with and without preemption, on the `commitment_v2/` scenarios and seeds; its greedy rows must reproduce `commitment_v2/` exactly (Finding 34). Policies take a `+optimal` suffix. Analyse with `--baseline urgency`, then `--baseline urgency+preempt` |
+| `preempt_dose.yaml` | 420 | preemption dose-response (Finding 35): `urgency+preempt` with `commitment.preempt_min_severity` swept from 0 (preempt for every anomaly) to 2.0 (never, identical to `urgency`) in `anomaly`, `anomaly_scarce` and `anomaly_sparse`; hypotheses pre-registered in the file. Analyse with `dose.py --runs data/runs/preempt_dose` (table, paired tests vs bar 0, `dose_response` figure). Its bar-0 rows should reproduce `commitment_v2/`'s `urgency+preempt` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:

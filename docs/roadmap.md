@@ -15,7 +15,7 @@ Reviewed weekly. Scope creep shows up here first, as an item quietly moving from
 
 | | |
 |---|---|
-| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core. **PPO bounded check done 2026-10-18** (Finding 33: matches `energy_switch`; the permitted tuning round was not used). 20-seed reruns done 2026-10-19 (Findings 26/30/32 updated). Next: preemption dose-response, then paper skeleton |
+| **Current step** | Step 6 closed (2026-10-18): comms and reservations done, 2.5D and CBBA to Future Work. Claim #1 decided (ADR 0015, option C+): the commitment study is the core. **PPO bounded check done 2026-10-18** (Finding 33: matches `energy_switch`; the permitted tuning round was not used). 20-seed reruns done 2026-10-19 (Findings 26/30/32 updated). Preemption dose-response done 2026-10-19 (Finding 35: no bar where it stops paying). Next: paper skeleton |
 | **Last completed** | Comms layer + robustness campaign (ADR 0013, Findings 28–30) |
 | **Mid-term presentation** | 2026-10-06 — progress checkpoint, not a deadline |
 | **Semester end** | ~late Nov 2026 |
@@ -170,7 +170,7 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 2 | **Maintenance badge** on the dashboard | Step 8's last open item; makes claim #2 visible | 0.5 d | |
 | 3 | **Shock demo**: one-click regional shock, preemption on/off toggle, live recovery chart | Claim #1 shown live, not only in a table | 2 d | |
 | 4 | **Record / replay** a run in the dashboard | A run is reproducible from (seed, command log), so replay is cheap; insurance against a live demo failing | 1 d | |
-| 5 | **Preemption dose-response**: sweep how much more urgent a task must be before preempting pays | Turns "preemption works everywhere" into a figure showing where it stops paying | 1–2 d | |
+| 5 | **Preemption dose-response**: sweep how much more urgent a task must be before preempting pays | Turns "preemption works everywhere" into a figure showing where it stops paying | 1–2 d | **done** (Finding 35: the gain scales with the share eligible, the cost is flat; it never stops paying) |
 | 6a | *Either:* **trust with targeted cross-checks** (only drones whose trust is still uncertain) | Trust failed its pre-registered cost threshold (Finding 25). Reported as a follow-up variant, never as a replacement for the pre-registered result | 2–3 d | |
 | 6b | *Or:* **real assets from OpenStreetMap** (power lines and substations near Raipur) | Realism for figures and the demo; no new claim | 1–2 d | |
 

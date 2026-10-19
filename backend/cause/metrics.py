@@ -4,9 +4,10 @@ The paper needs eight metrics across a comparison matrix. Retrofitting logging i
 November is the standard way a semester project ends up with working code and no
 publishable results, so this ships in Step 2 even though nothing reads it yet.
 
-Three files per run, at different granularities, because the paper needs different
+Files per run, at different granularities, because the paper needs different
 cuts: `ticks.csv` for time series (recovery curves), `tasks.csv` for per-task
-latency distributions, `drones.csv` for load balance and energy.
+latency distributions, `drones.csv` for load balance and energy, `anomalies.csv`
+for anomaly response by severity.
 
 The discipline that matters: **no number enters the paper unless it traces to a
 data/runs/<id>/ directory.** `summary.json` is what `analyze.py` reads.
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .anomalies import severity as anomaly_severity
 from .types import DroneState, SimState, TaskStatus
 
 if TYPE_CHECKING:
@@ -79,6 +81,16 @@ DRONE_FIELDS = (
     "final_battery",
     "final_state",
     "trust",
+)
+
+ANOMALY_FIELDS = (
+    "asset_id",
+    "tick",
+    "magnitude",
+    "criticality",
+    "severity",
+    "resolved_tick",
+    "response_ticks",
 )
 
 
@@ -331,6 +343,32 @@ class MetricsLogger:
                     }
                 )
 
+    def write_anomalies(self, state: SimState) -> None:
+        """One row per anomaly, so response can be cut by severity.
+
+        The summary's single mean cannot show whether a preemption threshold
+        trades slow answers on mild alerts for fast ones on severe alerts.
+        """
+        if self.run_dir is None:
+            return
+        path = self.run_dir / "anomalies.csv"
+        with path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=ANOMALY_FIELDS)
+            writer.writeheader()
+            for record in state.anomalies:
+                resolved = record.resolved_tick
+                writer.writerow(
+                    {
+                        "asset_id": record.asset_id,
+                        "tick": record.tick,
+                        "magnitude": round(record.magnitude, 6),
+                        "criticality": round(record.criticality, 6),
+                        "severity": round(anomaly_severity(record), 6),
+                        "resolved_tick": "" if resolved is None else resolved,
+                        "response_ticks": "" if resolved is None else resolved - record.tick,
+                    }
+                )
+
     def summarise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:
         """Headline numbers for one run -- the unit `analyze.py` aggregates."""
         tasks = list(state.tasks.values())
@@ -422,6 +460,7 @@ class MetricsLogger:
         if self.run_dir is not None:
             self.write_tasks(state)
             self.write_drones(state)
+            self.write_anomalies(state)
             (self.run_dir / "config.json").write_text(
                 json.dumps(asdict(config), indent=2), encoding="utf-8"
             )
