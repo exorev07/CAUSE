@@ -163,7 +163,8 @@ Breaking any of these is a bug, not a style preference:
    schedule), each seeded from the run seed. Which drone inspects what depends
    on the policy, so sensing draws must never touch the shared stream; the world
    (assets, anomalies, defects, weather) stays identical across policies. Which
-   inspections are cross-checked is a stable hash, not a draw. ADR 0012.
+   inspections are cross-checked is a stable hash, not a draw; targeting a
+   suspect drone raises the share against the same hash (§11). ADR 0012.
    **Comms dropout is a hash too** (`comms.link_up`): whether a link fails at a
    tick must not depend on where the policy flew the drones. ADR 0013.
 6. **Bid `components` are always populated.** They are the explainability panel

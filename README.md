@@ -79,7 +79,9 @@ no false alerts, and servicing flagged drones cuts false all-clears ~80%, at
 a ~13% routine-latency cost; urgent response is unaffected. The share trades
 detection speed against cost, and no share met every pre-registered threshold
 (Finding 25). The gain comes from servicing flagged drones, not from
-trust-weighted bids.
+trust-weighted bids. A follow-up variant that checks every inspection by a
+suspect drone also passed 3 of 5 (Finding 36): an oracle shows the remaining
+gap is the wait for a faulty drone's first disagreement.
 
 Next: the claim #1 framing (study-led, learning optional), the dashboard trust
 badge, and the paper draft.

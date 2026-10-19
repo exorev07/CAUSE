@@ -53,6 +53,7 @@ plus command log fully determines it.
 | `comms.yaml` | 1080 | range-limited comms (ADR 0013): R = 80/60/40/25, 20% dropout, relay off, in `nominal` and `anomaly` (Finding 30; `data/runs/comms/` is current, `comms_v1/` predates the lost-link fix and is not citable). Analyse with `--baseline nearest` |
 | `optimal.yaml` | 320 | greedy vs optimal (Hungarian) winner determination on the same bids, with and without preemption, on the `commitment_v2/` scenarios and seeds; its greedy rows must reproduce `commitment_v2/` exactly (Finding 34). Policies take a `+optimal` suffix. Analyse with `--baseline urgency`, then `--baseline urgency+preempt` |
 | `preempt_dose.yaml` | 420 | preemption dose-response (Finding 35): `urgency+preempt` with `commitment.preempt_min_severity` swept from 0 (preempt for every anomaly) to 2.0 (never, identical to `urgency`) in `anomaly`, `anomaly_scarce` and `anomaly_sparse`; hypotheses pre-registered in the file. Analyse with `dose.py --runs data/runs/preempt_dose` (table, paired tests vs bar 0, `dose_response` figure). Its bar-0 rows should reproduce `commitment_v2/`'s `urgency+preempt` |
+| `trust_targeted.yaml` | 960 | targeted cross-checks (ADR 0012 §11, Finding 36): a 3/5/10% audit share plus every inspection by a suspect drone (trust < 0.9), against uniform 5%, no checks and an oracle ceiling, in both trust worlds with 0–3 faulty drones; thresholds pre-registered in the ADR. Its `none` / `full05` rows must reproduce `trust_readings/`. Analysis: `data/runs/scratch_trust/analyze_targeted.py` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:
@@ -165,7 +166,8 @@ Into `data/runs/<name>/analysis/`:
 
 **Trust conditions** (ADR 0012) are `TrustConfig` overrides, not policies:
 `trust.sensing` (`binary` or `reading`), `trust.defect_rate`, `trust.faulty_drones`, `trust.crosscheck_share`,
-`trust.update_trust`, `trust.maintenance_pull`. Trust metrics: `false_clears`
+`trust.update_trust`, `trust.maintenance_pull`, and for targeted checks
+`trust.suspect_share`, `trust.suspect_below`, `trust.crosscheck_oracle` (ceiling only). Trust metrics: `false_clears`
 (primary), `mean_time_to_flag_ticks`, `faulty_flagged`, `false_alerts`,
 `weighted_defect_exposure_ticks` (secondary), `verification_tasks` (the cost).
 
