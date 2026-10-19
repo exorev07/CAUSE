@@ -177,7 +177,7 @@ so about 1.5 days of slack is part of the plan, not a margin on top of it.
 | 8 | **Comms overlay** on the dashboard: range circles at the bases, drones out of contact greyed out (`in_contact` per drone, schema + `types.ts` together) | Claim-adjacent result (Finding 30) visible live | 0.5–1 d | planned |
 | 9 | **Scripted demo scenarios** in `backend/scenarios/` (the plan's `demo_city`, `stress_burst`) | Step 4's last item; a fixed demo world for the viva | 0.5–1 d | planned |
 | 10 | *Lowest value:* the selected drone's reserved cells and separation-event markers (ADR 0014) | Makes Finding 32 visible; nothing depends on it | 0.5 d | optional |
-| 11 | Small cleanups: delete `frontend/public/icons.svg`, a stub note for the missing ADR 0004, stale status rows | Tidiness | < 0.5 h | planned |
+| 11 | Small cleanups: delete `frontend/public/icons.svg`, a stub note for the missing ADR 0004, stale status rows | Tidiness | < 0.5 h | **done** 2026-10-19 |
 
 Order, revised 2026-10-18 after item 1: the 20-seed reruns → 5 → paper
 skeleton → 2, 3, 4 together as one demo batch → 6a or 6b. Items 5 and 6a are
