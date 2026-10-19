@@ -16,7 +16,7 @@ import numpy as np
 
 from .assets import inject_information
 from .config import AnomalyConfig
-from .types import AnomalyRecord, Event, EventKind, SimState
+from .types import AnomalyRecord, Asset, Event, EventKind, SimState
 
 
 def spawn(
@@ -32,15 +32,7 @@ def spawn(
     asset_ids = sorted(state.assets)
     asset = state.assets[asset_ids[int(rng.integers(len(asset_ids)))]]
     magnitude = float(rng.uniform(config.magnitude_min, config.magnitude_max))
-    inject_information(asset, magnitude)
-
-    record = AnomalyRecord(
-        asset_id=asset.id,
-        tick=state.tick,
-        magnitude=magnitude,
-        criticality=asset.criticality,
-    )
-    state.anomalies.append(record)
+    record = raise_anomaly(state, asset, magnitude)
     state.event_log.append(
         Event(
             tick=state.tick,
@@ -49,6 +41,23 @@ def spawn(
             severity="warning",
         )
     )
+    return record
+
+
+def raise_anomaly(state: SimState, asset: Asset, magnitude: float) -> AnomalyRecord:
+    """Record an alert on one asset and inject its uncertainty. Draws nothing.
+
+    Shared by the seeded spawner and the dashboard's shock button, so a manager
+    shock is the same kind of event the experiments measure.
+    """
+    inject_information(asset, magnitude)
+    record = AnomalyRecord(
+        asset_id=asset.id,
+        tick=state.tick,
+        magnitude=magnitude,
+        criticality=asset.criticality,
+    )
+    state.anomalies.append(record)
     return record
 
 

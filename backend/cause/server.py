@@ -6,6 +6,9 @@ IPC and no shared-state locking to get wrong. Each connected client gets the
 
 Run:
     PYTHONPATH=backend python -m uvicorn cause.server:app --reload
+
+`CAUSE_PRESET=demo` starts the world the demo needs (trust and anomalies on);
+unset, the server runs the nominal config every experiment starts from.
 """
 
 from __future__ import annotations
@@ -13,6 +16,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -20,20 +26,57 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import commands
 from .bidding.fixed import FixedFormulaBidPolicy
-from .config import SimConfig
+from .config import AnomalyConfig, SimConfig, TrustConfig
 from .metrics import MetricsLogger
-from .sim import POLICIES, Simulation
+from .sim import POLICIES, Simulation, build_commitment_policy
 
 logger = logging.getLogger("cause.server")
 
 
-def make_simulation(seed: int = 42, policy_name: str = "fixed") -> Simulation:
-    config = SimConfig(seed=seed)
+def _demo(config: SimConfig) -> SimConfig:
+    """Everything claim #2 needs to be visible, plus some background anomalies.
+
+    Trust as in the `trust_readings` campaign's full arm, but with faults early
+    so a drone gets flagged within a couple of minutes of a live run. Not a
+    measured condition: no result is quoted from this world.
+    """
+    trust = replace(
+        TrustConfig(),
+        sensing="reading",
+        defect_rate=0.01,
+        faulty_drones=2,
+        fault_onset_min=200,
+        fault_onset_max=600,
+        crosscheck_share=0.3,
+        update_trust=True,
+        maintenance_pull=True,
+    )
+    return replace(config, trust=trust, anomalies=replace(AnomalyConfig(), rate=0.003))
+
+
+PRESETS: dict[str, Callable[[SimConfig], SimConfig]] = {
+    "nominal": lambda config: config,
+    "demo": _demo,
+}
+
+
+def make_simulation(
+    seed: int = 42,
+    policy_name: str = "fixed",
+    preset: str = "nominal",
+    commitment: str = "none",
+) -> Simulation:
+    config = PRESETS[preset](SimConfig(seed=seed))
     policy_cls = POLICIES[policy_name]
     policy = (
         policy_cls(config.weights) if policy_cls is FixedFormulaBidPolicy else policy_cls()
     )
-    return Simulation(config, policy=policy, metrics=MetricsLogger())
+    return Simulation(
+        config,
+        policy=policy,
+        metrics=MetricsLogger(),
+        commitment_policy=build_commitment_policy(commitment, config),
+    )
 
 
 class Hub:
@@ -43,8 +86,12 @@ class Hub:
     only when it changes, which keeps full-frame broadcasting cheap.
     """
 
-    def __init__(self) -> None:
-        self.sim = make_simulation()
+    def __init__(self, preset: str | None = None) -> None:
+        self.preset = preset or os.environ.get("CAUSE_PRESET", "nominal")
+        if self.preset not in PRESETS:
+            # Fail loudly: a typo must not quietly run the nominal world.
+            raise ValueError(f"unknown CAUSE_PRESET {self.preset!r}; known: {sorted(PRESETS)}")
+        self.sim = make_simulation(preset=self.preset)
         self.clients: dict[WebSocket, dict[str, int]] = {}
         self._task: asyncio.Task | None = None
 
@@ -104,7 +151,12 @@ class Hub:
     def reset(self, seed: int | None = None) -> None:
         """Rebuild the world. Clients keep their connection but drop their caches."""
         current = self.sim.config.seed
-        self.sim = make_simulation(seed if seed is not None else current)
+        # The preset and the preempt toggle survive a reset; only the world is rebuilt.
+        self.sim = make_simulation(
+            seed if seed is not None else current,
+            preset=self.preset,
+            commitment=self.sim.commitment_policy.name,
+        )
         for known in self.clients.values():
             known.clear()
 

@@ -157,6 +157,8 @@ class MetricsFrame(BaseModel):
     drones_grounded: int
     load_gini: float
     wind_speed: float
+    # Unanswered anomaly alerts: what preemption exists to bring down.
+    anomalies_open: int = 0
 
 
 class EventFrame(BaseModel):
@@ -164,6 +166,21 @@ class EventFrame(BaseModel):
     kind: str
     text: str
     severity: str
+
+
+class ShockFrame(BaseModel):
+    """One dashboard shock and how far the fleet has got answering it.
+
+    Same definitions as `experiments/recovery.py`: an asset is answered at its
+    first inspection after the shock; `clearance` is until the last one.
+    """
+
+    tick: int
+    commitment: str
+    assets: int
+    answered: int
+    mean_response_ticks: float | None = None  # over the answered assets so far
+    clearance_ticks: int | None = None  # set once every asset is answered
 
 
 class StateFrame(BaseModel):
@@ -179,6 +196,9 @@ class StateFrame(BaseModel):
     awards: list[AwardFrame] = Field(default_factory=list)
     metrics: MetricsFrame
     events: list[EventFrame] = Field(default_factory=list)
+    # The commitment policy in force, so the toggle shows the server's truth.
+    commitment: str = "none"
+    shocks: list[ShockFrame] = Field(default_factory=list)
 
 
 # -- client -> server: commands -------------------------------------------
@@ -224,6 +244,23 @@ class InjectStressPayload(BaseModel):
     priority: int = Field(default=5, ge=1, le=5)
 
 
+class InjectAnomaliesPayload(BaseModel):
+    """A regional shock: an anomaly alert on every taskable asset in the region.
+
+    Anomalies, not a priority bump, because only an open anomaly makes a task
+    urgent, and urgency is what preemption acts on (ADR 0011). Fixed magnitude
+    (the middle of the seeded range) so a run replays from its command log.
+    """
+
+    # None = the quadrant the `shock_region` experiments hit (x, y < half the grid).
+    bounds: Bounds | None = None
+    magnitude: float = Field(default=0.65, ge=0.1, le=1.0)
+
+
+class SetCommitmentPayload(BaseModel):
+    policy: Literal["none", "preempt"]
+
+
 class ResetPayload(BaseModel):
     seed: int | None = None
 
@@ -241,6 +278,8 @@ class Command(BaseModel):
         "step",
         "set_speed",
         "inject_stress",
+        "inject_anomalies",
+        "set_commitment",
         "reset",
     ]
     payload: dict = Field(default_factory=dict)
@@ -272,5 +311,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "step": StepPayload,
     "set_speed": SetSpeedPayload,
     "inject_stress": InjectStressPayload,
+    "inject_anomalies": InjectAnomaliesPayload,
+    "set_commitment": SetCommitmentPayload,
     "reset": ResetPayload,
 }

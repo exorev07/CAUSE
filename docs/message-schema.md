@@ -55,6 +55,10 @@ Measured at **~8.7 KB**. Contains only what changes:
 - `awards` — present only on ticks where the auction cleared; includes `components` and the runner-up
 - `metrics` — the live strip; same numbers the CSV logger writes
 - `events` — bounded ring buffer, drained each broadcast
+- `commitment` — the commitment policy in force (the preempt toggle reads this back)
+- `shocks` — the last 6 `inject_anomalies` shocks: tick, commitment at the time,
+  assets answered so far, mean response, and clearance once all are answered
+  (definitions as `experiments/recovery.py`)
 
 ### Path caching
 
@@ -79,12 +83,21 @@ stays reproducible from `(seed, command log)`.
 | `step` | `ticks` 1–1000 (only meaningful while paused) |
 | `set_speed` | `multiplier` 0–20 |
 | `inject_stress` | optional `bounds` (omit for the whole map), `priority` |
-| `reset` | optional `seed`; rebuilds the world and re-sends `init` |
+| `inject_anomalies` | optional `bounds` (omit for the `shock_region` quadrant), `magnitude` 0.1–1.0 (default 0.65) |
+| `set_commitment` | `policy`: `none` or `preempt`; applies at the next tick, not the next decision |
+| `reset` | optional `seed`; rebuilds the world and re-sends `init`; keeps the server preset and the commitment policy |
 
 `select_region` and `inject_stress` are the **same mechanism**: both raise asset
 uncertainty via `inject_information()` and let ordinary task generation respond next
 tick. There is no special-case manager path — which is the unified-information-source
 claim from `Initial-Plan.md` made real in code.
+
+`inject_anomalies` is the shock demo. It raises an anomaly alert on every taskable asset
+in the region (criticality at least `generation_threshold`; the rest can never be
+answered, Finding 27), through the same `anomalies.raise_anomaly()` the seeded spawner uses.
+It is not a priority bump, because only an open anomaly makes a task urgent and
+urgency is what preemption acts on (ADR 0011). It draws nothing from the RNG, so a
+run still replays from (seed, command log).
 
 ### Zone id lifecycle
 

@@ -29,6 +29,8 @@ export function ControlBar({
   showObstacles, setShowObstacles, onReset,
 }: Props) {
   const paused = state?.paused ?? false;
+  // Read back from the server, so the box shows what the fleet is really doing.
+  const preempt = state?.commitment === 'preempt';
 
   return (
     <div className="controlbar">
@@ -94,6 +96,29 @@ export function ControlBar({
         >
           ⚡ inject stress
         </button>
+        {/* Anomalies, not a priority bump: only an open anomaly makes work
+            urgent, and urgency is what preemption acts on. */}
+        <button
+          className="danger"
+          title="raise an anomaly alert on every asset in one quadrant"
+          onClick={() => send('inject_anomalies', {})}
+        >
+          ⚠ regional shock
+        </button>
+        <label
+          className="toggle-preempt"
+          title="pull a drone off routine work for an urgent task no idle drone took"
+        >
+          <input
+            type="checkbox"
+            checked={preempt}
+            disabled={!state}
+            onChange={(e) =>
+              send('set_commitment', { policy: e.target.checked ? 'preempt' : 'none' })
+            }
+          />{' '}
+          preempt
+        </label>
         <button onClick={onReset}>reset</button>
       </div>
 

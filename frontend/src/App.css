@@ -637,3 +637,68 @@ input[type='range'] {
 .leaflet-control-attribution a {
   color: #475569 !important;
 }
+
+/* -- shock recovery ------------------------------------------------------ */
+
+.shock-panel {
+  flex: 0 0 auto;
+}
+.shock-chart {
+  padding: 4px 12px 0;
+}
+.shock-chart svg {
+  display: block;
+  overflow: visible;
+}
+.shock-chart .grid {
+  stroke: #1e293b;
+  stroke-width: 1;
+}
+.shock-chart .axis {
+  fill: var(--muted);
+  font: 9px ui-monospace, Consolas, monospace;
+}
+.shock-chart .shock-mark {
+  stroke: #94a3b8;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.shock-chart .crosshair {
+  stroke: #475569;
+  stroke-width: 1;
+}
+.shock-chart .hover-dot {
+  stroke: #0b1120;
+  stroke-width: 2;
+}
+.shock-readout {
+  min-height: 15px;
+  padding: 2px 0 4px;
+}
+.shock-empty {
+  padding: 8px 12px;
+}
+.shock-table {
+  width: calc(100% - 24px);
+  margin: 0 12px 8px;
+  border-collapse: collapse;
+  font: 11px ui-monospace, Consolas, monospace;
+}
+.shock-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 4px 2px 0;
+  border-bottom: 1px solid #1e293b;
+}
+.shock-table td {
+  padding: 2px 4px 2px 0;
+}
+
+.toggle-preempt {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  cursor: pointer;
+}

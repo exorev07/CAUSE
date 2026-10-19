@@ -25,6 +25,14 @@ const WS_URL = `ws://${location.hostname}:8000/ws`;
 const MAX_BACKOFF_MS = 8000;
 /** Keep trails bounded; at 5 Hz this is a few minutes of history per drone. */
 const MAX_TRAIL_POINTS = 600;
+/** Recovery-chart window: one point per frame, a few minutes at 3 Hz. */
+const MAX_HISTORY_POINTS = 900;
+
+/** One frame's worth of the numbers the recovery chart draws. */
+export interface HistoryPoint {
+  tick: number;
+  anomaliesOpen: number;
+}
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
 
@@ -34,6 +42,8 @@ export interface SimSocket {
   state: StateFrame | null;
   /** Actually-travelled positions per drone, accumulated client-side. */
   trails: Map<string, LatLon[]>;
+  /** Per-frame metric history, client-side; the server sends only the present. */
+  history: HistoryPoint[];
   lastAck: Ack | null;
   send: (action: CommandAction, payload?: Record<string, unknown>) => string;
   clearTrails: () => void;
@@ -45,6 +55,7 @@ export function useSimSocket(): SimSocket {
   const [state, setState] = useState<StateFrame | null>(null);
   const [lastAck, setLastAck] = useState<Ack | null>(null);
   const [trails, setTrails] = useState<Map<string, LatLon[]>>(new Map());
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
 
   const ws = useRef<WebSocket | null>(null);
   // Mirrors the server's per-client path cache.
@@ -87,6 +98,14 @@ export function useSimSocket(): SimSocket {
 
     trailRef.current = nextTrails;
     setTrails(nextTrails);
+    setHistory((prev) => {
+      // One point per tick: a paused sim keeps re-sending the same one. A rebuilt
+      // world always arrives as a fresh `init`, which clears this, so a frame
+      // that does not move forward is stale and is skipped, never a restart.
+      if (prev.length && prev[prev.length - 1].tick >= frame.tick) return prev;
+      const next = [...prev, { tick: frame.tick, anomaliesOpen: frame.metrics.anomalies_open }];
+      return next.length > MAX_HISTORY_POINTS ? next.slice(-MAX_HISTORY_POINTS) : next;
+    });
     setState(frame);
   }, []);
 
@@ -103,6 +122,8 @@ export function useSimSocket(): SimSocket {
     };
 
     socket.onmessage = (event) => {
+      // A superseded socket can still deliver a frame or two before it closes.
+      if (ws.current !== socket) return;
       const msg = JSON.parse(event.data) as ServerMessage;
       switch (msg.type) {
         case 'init':
@@ -110,6 +131,7 @@ export function useSimSocket(): SimSocket {
           paths.current = new Map();
           trailRef.current = new Map();
           setTrails(new Map());
+          setHistory([]);
           setInit(msg);
           break;
         case 'state':
@@ -122,6 +144,11 @@ export function useSimSocket(): SimSocket {
     };
 
     socket.onclose = () => {
+      // Only the current socket may reconnect. In dev, StrictMode mounts twice:
+      // the first socket is closed by cleanup, but its close event lands after
+      // the remount has reset `closing`, and used to start a second live socket
+      // that fed every frame in twice, interleaved and out of tick order.
+      if (ws.current !== socket) return;
       setStatus('closed');
       if (closing.current) return;
       attempts.current += 1;
@@ -153,5 +180,5 @@ export function useSimSocket(): SimSocket {
     [],
   );
 
-  return { status, init, state, trails, lastAck, send, clearTrails };
+  return { status, init, state, trails, history, lastAck, send, clearTrails };
 }

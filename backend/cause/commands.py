@@ -15,7 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from .anomalies import raise_anomaly
 from .assets import info_value
+from .bidding.commitment import Commitment, NoCommitmentPolicy, PreemptPolicy
 from .metrics import tick_row
 from .schema import (
     PAYLOAD_MODELS,
@@ -35,12 +37,13 @@ from .schema import (
     InitFrame,
     MetricsFrame,
     NoFlyZoneFrame,
+    ShockFrame,
     StateFrame,
     TaskFrame,
 )
 from .tasks import inject_region_priority
 from .trust import maintenance_state
-from .types import NoFlyZone, SimState, TaskStatus
+from .types import Event, EventKind, NoFlyZone, ShockRecord, SimState, TaskStatus
 
 if TYPE_CHECKING:
     from .sim import Simulation
@@ -215,11 +218,36 @@ def build_state_frame(
             drones_grounded=row["drones_grounded"],
             load_gini=row["load_gini"],
             wind_speed=row["wind_speed"],
+            anomalies_open=sum(1 for r in state.anomalies if r.resolved_tick is None),
         ),
         events=[
             EventFrame(tick=e.tick, kind=e.kind.value, text=e.text, severity=e.severity)
             for e in state.event_log
         ],
+        commitment=sim.commitment_policy.name,
+        shocks=[_shock_frame(s) for s in sim.shocks[-SHOCKS_SHOWN:]],
+    )
+
+
+# Enough to compare a few shocks under different settings; older ones scroll off.
+SHOCKS_SHOWN = 6
+
+
+def _shock_frame(shock: ShockRecord) -> ShockFrame:
+    """Recovery so far, read off the shock's own anomaly records."""
+    # Per asset, as recovery.py counts it: several alerts on one asset are one answer.
+    first: dict[str, int | None] = {}
+    for record in shock.anomalies:
+        first.setdefault(record.asset_id, record.resolved_tick)
+    waits = [t - shock.tick for t in first.values() if t is not None]
+    done = len(waits) == len(first)
+    return ShockFrame(
+        tick=shock.tick,
+        commitment=shock.commitment,
+        assets=len(first),
+        answered=len(waits),
+        mean_response_ticks=round(sum(waits) / len(waits), 1) if waits else None,
+        clearance_ticks=max(waits) if done else None,
     )
 
 
@@ -397,6 +425,63 @@ def _dispatch(sim: Simulation, cmd_id: str, action: str, payload: Any) -> Ack:
         case "set_speed":
             sim.speed_multiplier = payload.multiplier
             return Ack(cmd_id=cmd_id, ok=True, result={"multiplier": payload.multiplier})
+
+        case "inject_anomalies":
+            if payload.bounds is not None:
+                region = set(_cells_in_bounds(sim, payload.bounds))
+            else:
+                w, h = sim.grid.width, sim.grid.height
+                region = {(x, y) for x in range(w // 2) for y in range(h // 2)}
+            # Taskable assets only: below `generation_threshold` criticality an asset
+            # never generates a task (Finding 27), so its alert could never be
+            # answered and the shock would never show a clearance. Same cut as
+            # analyze.py's `_untaskable`. Sorted so the order never depends on dicts.
+            threshold = sim.config.tasks.generation_threshold
+            asset_ids = sorted(
+                a.id
+                for a in sim.state.assets.values()
+                if (a.cell[0], a.cell[1]) in region and a.criticality >= threshold
+            )
+            if not asset_ids:
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(code="empty_region", message="no taskable assets in region"),
+                )
+
+            def apply(s: Simulation, asset_ids=asset_ids, magnitude=payload.magnitude) -> None:
+                records = [
+                    raise_anomaly(s.state, s.state.assets[a], magnitude) for a in asset_ids
+                ]
+                s.shocks.append(
+                    ShockRecord(
+                        tick=s.state.tick,
+                        commitment=s.commitment_policy.name,
+                        anomalies=records,
+                    )
+                )
+                s.state.event_log.append(
+                    Event(
+                        tick=s.state.tick,
+                        kind=EventKind.ANOMALY_DETECTED,
+                        text=f"regional shock: {len(records)} assets alerted",
+                        severity="critical",
+                    )
+                )
+
+            sim.queue_command(apply)
+            return Ack(cmd_id=cmd_id, ok=True, result={"assets": len(asset_ids)})
+
+        case "set_commitment":
+            preempt = payload.policy == "preempt"
+
+            def apply(s: Simulation, preempt=preempt) -> None:
+                s.commitment_policy = PreemptPolicy() if preempt else NoCommitmentPolicy()
+                # Take effect now, not at the next decision up to 25 ticks away.
+                s.commitment = Commitment(reserve=0, preempt=preempt)
+
+            sim.queue_command(apply)
+            return Ack(cmd_id=cmd_id, ok=True, result={"policy": payload.policy})
 
         case "reset":
             return Ack(

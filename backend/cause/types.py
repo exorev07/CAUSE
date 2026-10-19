@@ -280,6 +280,19 @@ class AnomalyRecord:
 
 
 @dataclass
+class ShockRecord:
+    """A regional anomaly burst from the dashboard, kept to show its recovery.
+
+    `commitment` is the policy in force when it hit, so two shocks under
+    different settings can be compared on screen.
+    """
+
+    tick: int
+    commitment: str
+    anomalies: list[AnomalyRecord]
+
+
+@dataclass
 class DefectRecord:
     """A hidden fault on an asset that only an inspection can find (ADR 0012)."""
 

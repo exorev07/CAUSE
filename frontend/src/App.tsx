@@ -7,13 +7,14 @@ import { useSimSocket } from './hooks/useSimSocket';
 import { SimMap } from './components/SimMap';
 import { FleetPanel } from './components/FleetPanel';
 import { TaskPanel } from './components/TaskPanel';
+import { ShockPanel } from './components/ShockPanel';
 import { MetricsStrip } from './components/MetricsStrip';
 import { ControlBar, type DrawMode } from './components/ControlBar';
 import type { LatLon } from './types';
 import './App.css';
 
 export default function App() {
-  const { status, init, state, trails, lastAck, send, clearTrails } = useSimSocket();
+  const { status, init, state, trails, history, lastAck, send, clearTrails } = useSimSocket();
 
   const [selectedDrone, setSelectedDrone] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>('none');
@@ -102,6 +103,11 @@ export default function App() {
         <aside className="sidebar">
           {state && (
             <>
+              <ShockPanel
+                history={history}
+                shocks={state.shocks}
+                anomaliesOpen={state.metrics.anomalies_open}
+              />
               <FleetPanel
                 state={state}
                 selectedDrone={selectedDrone}

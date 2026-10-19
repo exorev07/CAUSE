@@ -71,6 +71,7 @@ from .types import (
     Event,
     EventKind,
     PendingReport,
+    ShockRecord,
     SimState,
     Task,
     TaskStatus,
@@ -354,6 +355,8 @@ class Simulation:
         # Ids handed out but not yet applied to the grid, so a remove issued
         # before the next tick boundary can still find its target.
         self.reserved_zone_ids: set[str] = set()
+        # Shocks fired from the dashboard, newest last; read only to build frames.
+        self.shocks: list[ShockRecord] = []
 
         # Comms (ADR 0013). None while comms are off, which every code path
         # reads as "one component holding everyone, ground included".

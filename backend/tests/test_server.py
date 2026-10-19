@@ -15,7 +15,7 @@ import pytest
 from cause import commands
 from cause.config import SimConfig, TrustConfig
 from cause.schema import SCHEMA_VERSION, InitFrame, StateFrame
-from cause.server import app, make_simulation
+from cause.server import Hub, app, make_simulation
 from cause.sim import Simulation, build_policy
 from fastapi.testclient import TestClient
 
@@ -240,6 +240,104 @@ def test_inject_stress_without_bounds_covers_the_map(client) -> None:
         ack = send(ws, "x1", "inject_stress", {"priority": 5})
         assert ack["ok"]
         assert ack["result"]["assets_in_region"] > 0
+
+
+def queue(sim: Simulation, action: str, payload: dict | None = None) -> dict[str, Any]:
+    """Issue a command straight to the handler, as the socket would."""
+    ack = commands.handle(
+        sim, {"type": "cmd", "cmd_id": "t", "action": action, "payload": payload or {}}
+    )
+    assert ack.ok, ack.error
+    return ack.result or {}
+
+
+def test_shock_raises_anomalies_and_reports_its_recovery() -> None:
+    sim = make_simulation(seed=4)
+    sim.run(300)
+    hit = queue(sim, "inject_anomalies")["assets"]
+    assert hit > 0
+    sim.tick()
+    threshold = sim.config.tasks.generation_threshold
+    shocked = [sim.state.assets[r.asset_id] for r in sim.shocks[0].anomalies]
+    assert all(a.criticality >= threshold for a in shocked), "an untaskable asset was hit"
+
+    frame = commands.build_state_frame(sim)
+    (shock,) = frame.shocks
+    assert shock.assets == hit and shock.commitment == "none"
+    assert frame.metrics.anomalies_open >= hit
+    assert shock.clearance_ticks is None
+
+    for _ in range(4000):
+        sim.tick()
+        if commands.build_state_frame(sim).shocks[0].clearance_ticks is not None:
+            break
+    shock = commands.build_state_frame(sim).shocks[0]
+    assert shock.answered == shock.assets
+    assert shock.clearance_ticks is not None
+    assert 0 < shock.mean_response_ticks <= shock.clearance_ticks
+
+
+def test_shock_replays_from_the_command_log() -> None:
+    """The shock draws nothing, so (seed, command log) still fixes the run."""
+
+    def run() -> dict[str, Any]:
+        sim = make_simulation(seed=4)
+        sim.run(300)
+        queue(sim, "inject_anomalies")
+        sim.run(500)
+        summary = sim.metrics.summarise(sim.state, sim.config, "x")
+        summary.pop("run_id")
+        return summary
+
+    assert run() == run()
+
+
+def test_preempt_toggle_takes_effect_and_pulls_drones_for_a_shock() -> None:
+    sim = make_simulation(seed=4)
+    sim.run(300)
+    queue(sim, "set_commitment", {"policy": "preempt"})
+    sim.tick()
+    assert commands.build_state_frame(sim).commitment == "preempt"
+    assert sim.commitment.preempt  # at once, not at the next decision
+
+    queue(sim, "inject_anomalies")
+    sim.run(300)
+    assert sim.state.preemptions > 0
+    assert commands.build_state_frame(sim).shocks[0].commitment == "preempt"
+
+    queue(sim, "set_commitment", {"policy": "none"})
+    sim.tick()
+    assert commands.build_state_frame(sim).commitment == "none"
+    assert not sim.commitment.preempt
+
+
+def test_unknown_commitment_is_rejected() -> None:
+    sim = make_simulation(seed=4)
+    ack = commands.handle(
+        sim,
+        {"type": "cmd", "cmd_id": "t", "action": "set_commitment",
+         "payload": {"policy": "energy_switch"}},
+    )
+    assert not ack.ok and ack.error.code == "invalid_payload"
+
+
+def test_demo_preset_turns_trust_on_and_a_typo_fails() -> None:
+    sim = make_simulation(seed=4, preset="demo")
+    assert commands.build_init_frame(sim).config.trust_enabled
+    assert sim.config.anomalies.rate > 0
+    assert not commands.build_init_frame(make_simulation(seed=4)).config.trust_enabled
+    with pytest.raises(ValueError, match="CAUSE_PRESET"):
+        Hub(preset="dmeo")
+
+
+def test_reset_keeps_the_preset_and_the_preempt_toggle() -> None:
+    hub = Hub(preset="demo")
+    queue(hub.sim, "set_commitment", {"policy": "preempt"})
+    hub.sim.tick()
+    hub.reset(seed=7)
+    assert hub.sim.config.seed == 7
+    assert hub.sim.config.trust.update_trust
+    assert hub.sim.commitment_policy.name == "preempt"
 
 
 # -- error handling -------------------------------------------------------

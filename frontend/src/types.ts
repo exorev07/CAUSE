@@ -146,7 +146,23 @@ export interface MetricsFrame {
   drones_grounded: number;
   load_gini: number;
   wind_speed: number;
+  /** Unanswered anomaly alerts: what preemption exists to bring down. */
+  anomalies_open: number;
 }
+
+/** A dashboard shock and its recovery so far (definitions as experiments/recovery.py). */
+export interface ShockFrame {
+  tick: number;
+  commitment: CommitmentName;
+  assets: number;
+  answered: number;
+  mean_response_ticks: number | null;
+  /** Null until every shocked asset has been inspected. */
+  clearance_ticks: number | null;
+}
+
+/** What the preempt toggle can set. The server may run others in experiments. */
+export type CommitmentName = 'none' | 'preempt';
 
 export interface EventFrame {
   tick: number;
@@ -167,6 +183,8 @@ export interface StateFrame {
   awards: AwardFrame[];
   metrics: MetricsFrame;
   events: EventFrame[];
+  commitment: string;
+  shocks: ShockFrame[];
 }
 
 // -- commands --------------------------------------------------------------
@@ -184,6 +202,8 @@ export type CommandAction =
   | 'step'
   | 'set_speed'
   | 'inject_stress'
+  | 'inject_anomalies'
+  | 'set_commitment'
   | 'reset';
 
 export interface Command {
