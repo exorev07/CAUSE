@@ -20,8 +20,8 @@ import type {
   ServerMessage,
   StateFrame,
 } from '../types';
+import { WS_URL } from '../lib/api';
 
-const WS_URL = `ws://${location.hostname}:8000/ws`;
 const MAX_BACKOFF_MS = 8000;
 /** Keep trails bounded; at 5 Hz this is a few minutes of history per drone. */
 const MAX_TRAIL_POINTS = 600;

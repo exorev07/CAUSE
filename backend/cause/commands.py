@@ -408,9 +408,12 @@ def _dispatch(sim: Simulation, cmd_id: str, action: str, payload: Any) -> Ack:
             return Ack(cmd_id=cmd_id, ok=True, result={"id": payload.id})
 
         case "set_pause":
-            sim.queue_command(lambda s, p=payload.paused: setattr(s.state, "paused", p))
-            # Pause must take effect even though queued commands only drain on a
-            # tick -- and a paused sim does not tick.
+            # Applied at once, not queued: a paused sim does not tick, so a queued
+            # pause would never drain. It used to be queued as well, and that copy
+            # landed on the next tick -- the first tick of a "step" -- and re-paused
+            # the sim, so stepping right after pausing advanced one tick, not n.
+            # Pause changes when ticks happen, never what happens in them, so
+            # applying it off the tick boundary costs replayability nothing.
             sim.state.paused = payload.paused
             return Ack(cmd_id=cmd_id, ok=True, result={"paused": payload.paused})
 

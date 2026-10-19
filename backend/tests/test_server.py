@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from cause import commands
 from cause.config import SimConfig, TrustConfig
-from cause.schema import SCHEMA_VERSION, InitFrame, StateFrame
+from cause.schema import SCHEMA_VERSION, InitFrame, Recording, StateFrame
 from cause.server import Hub, app, make_simulation
 from cause.sim import Simulation, build_policy
 from fastapi.testclient import TestClient
@@ -338,6 +338,129 @@ def test_reset_keeps_the_preset_and_the_preempt_toggle() -> None:
     assert hub.sim.config.seed == 7
     assert hub.sim.config.trust.update_trust
     assert hub.sim.commitment_policy.name == "preempt"
+
+
+# -- record / replay ------------------------------------------------------
+
+
+def hub_cmd(hub: Hub, action: str, payload: dict | None = None) -> Any:
+    return hub.handle({"type": "cmd", "cmd_id": "t", "action": action, "payload": payload or {}})
+
+
+def run_hub(hub: Hub, ticks: int) -> None:
+    for _ in range(ticks):
+        hub.advance()
+
+
+def fingerprint(hub: Hub) -> dict[str, Any]:
+    """Everything a divergence would show up in: metrics, positions, the zones."""
+    summary = hub.sim.metrics.summarise(hub.sim.state, hub.sim.config, "x")
+    summary.pop("run_id")
+    return {
+        "tick": hub.sim.state.tick,
+        "summary": summary,
+        "drones": {d.id: (d.pos, d.battery, d.state) for d in hub.sim.state.drones.values()},
+        "zones": sorted(hub.sim.grid.no_fly_zones),
+    }
+
+
+def live_run() -> Hub:
+    """Every kind of world command, including two in one tick and one while paused."""
+    hub = Hub(preset="demo")
+    grid = hub.sim.grid
+    bounds = {"sw": grid.cell_to_latlon((5, 5, 0)), "ne": grid.cell_to_latlon((20, 20, 0))}
+    run_hub(hub, 150)
+    assert hub_cmd(hub, "inject_anomalies").ok
+    assert hub_cmd(hub, "select_region", {"bounds": bounds, "priority": 4}).ok
+    run_hub(hub, 120)
+    assert hub_cmd(hub, "set_commitment", {"policy": "preempt"}).ok
+    (s, w), (n, e) = bounds["sw"], bounds["ne"]
+    polygon = [[s, w], [s, e], [n, e], [n, w]]
+    zone = hub_cmd(hub, "add_no_fly_zone", {"polygon": polygon}).result["id"]
+    hub_cmd(hub, "set_pause", {"paused": True})
+    assert hub_cmd(hub, "step", {"ticks": 40}).ok
+    assert hub_cmd(hub, "inject_stress", {"priority": 3}).ok
+    hub_cmd(hub, "set_pause", {"paused": False})
+    run_hub(hub, 200)
+    assert hub_cmd(hub, "remove_no_fly_zone", {"id": zone}).ok
+    run_hub(hub, 150)
+    return hub
+
+
+def test_recording_holds_only_world_commands() -> None:
+    hub = live_run()
+    recording = hub.snapshot()
+    assert [c.action for c in recording.commands] == [
+        "inject_anomalies", "select_region", "set_commitment", "add_no_fly_zone",
+        "inject_stress", "remove_no_fly_zone",
+    ]
+    assert recording.end_tick == hub.sim.state.tick
+    assert recording.seed == 42 and recording.preset == "demo" and recording.commitment == "none"
+
+
+def test_replay_reproduces_the_live_run_exactly() -> None:
+    """The point of record/replay: (seed, preset, command log) is the whole run."""
+    live = live_run()
+    recording = Recording.model_validate(json.loads(live.snapshot().model_dump_json()))
+
+    replayer = Hub(preset="nominal")  # the recording's preset must win
+    replayer.start_replay(recording)
+    assert replayer.replay_frame().commands_total == len(recording.commands)
+    while replayer.sim.state.tick < recording.end_tick:
+        replayer.advance()
+
+    assert replayer.replay is None, "replay should hand over to live at end_tick"
+    assert fingerprint(replayer) == fingerprint(live)
+    # Re-recorded as it played, so saving the replay gives the same run back.
+    assert replayer.snapshot().commands == recording.commands
+
+
+def test_world_commands_are_refused_mid_replay_but_pause_is_not() -> None:
+    hub = Hub(preset="nominal")
+    run_hub(hub, 50)
+    hub_cmd(hub, "inject_anomalies")
+    run_hub(hub, 50)
+    recording = hub.snapshot()
+
+    hub.start_replay(recording)
+    ack = hub_cmd(hub, "inject_anomalies")
+    assert not ack.ok and ack.error.code == "replaying"
+    assert hub_cmd(hub, "set_pause", {"paused": True}).ok
+    # Stepping still plays the log: the recorded shock lands at its tick.
+    assert hub_cmd(hub, "step", {"ticks": 60}).ok
+    assert len(hub.sim.shocks) == 1 and hub.sim.shocks[0].tick == 51
+
+
+def test_step_right_after_pause_advances_every_tick() -> None:
+    """Pause used to be queued as well as applied; the queued copy landed on the
+    step's first tick and re-paused the sim, so "step 10" advanced one tick."""
+    hub = Hub(preset="nominal")
+    run_hub(hub, 5)
+    hub_cmd(hub, "set_pause", {"paused": True})
+    assert hub_cmd(hub, "step", {"ticks": 10}).result == {"tick": 15}
+    assert hub.sim.state.paused
+
+
+def test_reset_ends_a_replay_and_starts_a_new_recording() -> None:
+    hub = Hub(preset="nominal")
+    hub_cmd(hub, "inject_anomalies")
+    run_hub(hub, 10)
+    hub.start_replay(hub.snapshot())
+    hub.reset()
+    assert hub.replay is None
+    assert hub.snapshot().commands == []
+
+
+def test_bad_recordings_are_rejected(client) -> None:
+    good = Hub(preset="nominal").snapshot().model_dump()
+    for bad in (
+        {**good, "preset": "dmeo"},
+        {**good, "policy": "nearest"},
+        {**good, "commands": [{"tick": 0, "action": "set_speed", "payload": {}}]},
+    ):
+        assert client.post("/api/replay", json=bad).status_code == 400
+    assert client.post("/api/replay", json={**good, "version": 2}).status_code == 422
+    assert client.get("/api/recording").json()["format"] == "cause-recording"
 
 
 # -- error handling -------------------------------------------------------

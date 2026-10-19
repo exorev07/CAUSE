@@ -85,7 +85,7 @@ stays reproducible from `(seed, command log)`.
 | `inject_stress` | optional `bounds` (omit for the whole map), `priority` |
 | `inject_anomalies` | optional `bounds` (omit for the `shock_region` quadrant), `magnitude` 0.1–1.0 (default 0.65) |
 | `set_commitment` | `policy`: `none` or `preempt`; applies at the next tick, not the next decision |
-| `reset` | optional `seed`; rebuilds the world and re-sends `init`; keeps the server preset and the commitment policy |
+| `reset` | optional `seed`; rebuilds the world and re-sends `init` to every client; keeps the server preset and the commitment policy |
 
 `select_region` and `inject_stress` are the **same mechanism**: both raise asset
 uncertainty via `inject_information()` and let ordinary task generation respond next
@@ -115,4 +115,33 @@ issued in between still resolves. Ids come from a monotonic counter, not
 ```
 
 Error codes: `invalid_command`, `invalid_payload`, `unknown_action`, `not_found`,
-`empty_region`, `empty_polygon`. A rejected command never terminates the session.
+`empty_region`, `empty_polygon`, `replaying`. A rejected command never terminates
+the session.
+
+## Record / replay — HTTP
+
+The simulation is deterministic given its world (seed, preset, bid policy, starting
+commitment policy) and the commands it receives, so a run is saved as exactly that:
+
+```json
+{"format":"cause-recording","version":1,"seed":42,"preset":"demo","policy":"fixed",
+ "commitment":"none","end_tick":1156,
+ "commands":[{"tick":303,"action":"inject_anomalies","payload":{}},
+             {"tick":507,"action":"set_commitment","payload":{"policy":"preempt"}}]}
+```
+
+- `GET /api/recording` returns the run so far. `end_tick` is the current tick.
+- `POST /api/replay` with that body rebuilds its world on every connected client
+  (each gets a fresh `init`) and re-issues each command at its `tick`. A bad preset,
+  policy or non-world action is a 400; a malformed body is a 422.
+
+Only **world** commands are recorded (`select_region`, `add_no_fly_zone`,
+`remove_no_fly_zone`, `inject_stress`, `inject_anomalies`, `set_commitment`).
+Pause, speed and step change when ticks happen, never what happens in them. `tick`
+is the tick the command was issued at, and it applies at the next tick boundary,
+the same as live. While a replay plays, world commands are refused with
+`replaying`, and `state.replay` carries `end_tick` and how many commands have been
+applied. Once the last command has played and `end_tick` is reached, `replay`
+becomes null and the run carries on live. Commands replayed are recorded again, so
+saving after a replay gives the same run back. `reset` ends a replay and starts a
+new recording. `state.recorded_commands` counts the current recording.

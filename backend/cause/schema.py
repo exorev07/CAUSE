@@ -183,6 +183,14 @@ class ShockFrame(BaseModel):
     clearance_ticks: int | None = None  # set once every asset is answered
 
 
+class ReplayFrame(BaseModel):
+    """Present while a loaded recording is still being played back."""
+
+    end_tick: int
+    commands_total: int
+    commands_applied: int
+
+
 class StateFrame(BaseModel):
     type: Literal["state"] = "state"
     tick: int
@@ -199,6 +207,9 @@ class StateFrame(BaseModel):
     # The commitment policy in force, so the toggle shows the server's truth.
     commitment: str = "none"
     shocks: list[ShockFrame] = Field(default_factory=list)
+    # World commands recorded so far in this run (what "save run" would hold).
+    recorded_commands: int = 0
+    replay: ReplayFrame | None = None
 
 
 # -- client -> server: commands -------------------------------------------
@@ -283,6 +294,31 @@ class Command(BaseModel):
         "reset",
     ]
     payload: dict = Field(default_factory=dict)
+
+
+# -- recordings -------------------------------------------------------------
+
+
+class RecordedCommand(BaseModel):
+    """A world command and the tick it was issued at (applied at tick + 1)."""
+
+    tick: int = Field(ge=0)
+    action: str
+    payload: dict = Field(default_factory=dict)
+
+
+class Recording(BaseModel):
+    """A run as (world, command log). The sim is deterministic given both, so
+    this is the whole run: replay re-simulates it rather than storing frames."""
+
+    format: Literal["cause-recording"] = "cause-recording"
+    version: Literal[1] = 1
+    seed: int
+    preset: str
+    policy: str
+    commitment: str  # the commitment policy at tick 0; later toggles are commands
+    end_tick: int = Field(ge=0)
+    commands: list[RecordedCommand] = Field(default_factory=list)
 
 
 # -- server -> client: ack ------------------------------------------------

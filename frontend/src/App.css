@@ -702,3 +702,14 @@ input[type='range'] {
   font-size: 12px;
   cursor: pointer;
 }
+
+/* -- record / replay ------------------------------------------------------ */
+
+.replay-pill {
+  color: #38bdf8;
+  border-color: #38bdf866;
+  white-space: nowrap;
+}
+.run-error {
+  color: #f87171;
+}

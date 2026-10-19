@@ -1,6 +1,8 @@
 /** Simulation controls and map layer toggles. */
 
-import type { CommandAction, StateFrame } from '../types';
+import { useRef, useState } from 'react';
+import type { CommandAction, Recording, StateFrame } from '../types';
+import { API_BASE } from '../lib/api';
 
 export type DrawMode = 'none' | 'region' | 'nofly';
 
@@ -23,12 +25,100 @@ interface Props {
   onReset: () => void;
 }
 
+/**
+ * Save the run as (seed, command log), or load one and watch it re-simulate.
+ *
+ * Insurance for a live demo: a run that went well can be saved and replayed
+ * exactly, because the simulation is deterministic given its seed and the
+ * commands it received. World controls are locked while a replay plays; once
+ * it reaches its last tick the run carries on live and they unlock.
+ */
+function RunControls({ state }: { state: StateFrame | null }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const replay = state?.replay ?? null;
+
+  const save = async () => {
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/recording`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const recording = (await res.json()) as Recording;
+      const blob = new Blob([JSON.stringify(recording, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `cause-seed${recording.seed}-${recording.preset}-t${recording.end_tick}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (e) {
+      setError(`save failed: ${(e as Error).message}`);
+    }
+  };
+
+  const load = async (file: File) => {
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/replay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: await file.text(),
+      });
+      if (!res.ok) {
+        // FastAPI puts the reason in `detail`: a string for our 400s, a list for 422s.
+        const body = await res.json().catch(() => null);
+        const detail = body?.detail;
+        throw new Error(typeof detail === 'string' ? detail : 'not a CAUSE recording');
+      }
+    } catch (e) {
+      setError(`replay failed: ${(e as Error).message}`);
+    }
+  };
+
+  return (
+    <div className="group">
+      {replay ? (
+        <span
+          className="pill replay-pill"
+          title="world controls unlock when the replay reaches its last tick"
+        >
+          ▶ replay t{state?.tick}/{replay.end_tick} · cmd {replay.commands_applied}/
+          {replay.commands_total}
+        </span>
+      ) : (
+        <span className="muted small" title="world commands recorded in this run">
+          ● rec {state?.recorded_commands ?? 0}
+        </span>
+      )}
+      <button onClick={save} title="download this run as seed + command log">
+        save run
+      </button>
+      <button onClick={() => fileInput.current?.click()} title="re-simulate a saved run">
+        replay…
+      </button>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void load(file);
+          e.target.value = ''; // so picking the same file again still fires
+        }}
+      />
+      {error && <span className="run-error small">{error}</span>}
+    </div>
+  );
+}
+
 export function ControlBar({
   state, status, send, drawMode, setDrawMode, priority, setPriority,
   speed, setSpeed, showTrails, setShowTrails, showPaths, setShowPaths,
   showObstacles, setShowObstacles, onReset,
 }: Props) {
   const paused = state?.paused ?? false;
+  // A replay owns the world until it plays out; the server refuses these anyway.
+  const locked = state?.replay != null;
   // Read back from the server, so the box shows what the fleet is really doing.
   const preempt = state?.commitment === 'preempt';
 
@@ -77,12 +167,14 @@ export function ControlBar({
         <span className="pill">{priority}</span>
         <button
           className={drawMode === 'region' ? 'active' : ''}
+          disabled={locked}
           onClick={() => setDrawMode(drawMode === 'region' ? 'none' : 'region')}
         >
           select region
         </button>
         <button
           className={drawMode === 'nofly' ? 'active' : ''}
+          disabled={locked}
           onClick={() => setDrawMode(drawMode === 'nofly' ? 'none' : 'nofly')}
         >
           draw no-fly
@@ -92,6 +184,7 @@ export function ControlBar({
       <div className="group">
         <button
           className="danger"
+          disabled={locked}
           onClick={() => send('inject_stress', { priority: 5 })}
         >
           ⚡ inject stress
@@ -101,6 +194,7 @@ export function ControlBar({
         <button
           className="danger"
           title="raise an anomaly alert on every asset in one quadrant"
+          disabled={locked}
           onClick={() => send('inject_anomalies', {})}
         >
           ⚠ regional shock
@@ -112,7 +206,7 @@ export function ControlBar({
           <input
             type="checkbox"
             checked={preempt}
-            disabled={!state}
+            disabled={!state || locked}
             onChange={(e) =>
               send('set_commitment', { policy: e.target.checked ? 'preempt' : 'none' })
             }
@@ -121,6 +215,8 @@ export function ControlBar({
         </label>
         <button onClick={onReset}>reset</button>
       </div>
+
+      <RunControls state={state} />
 
       <span className="spacer" />
 

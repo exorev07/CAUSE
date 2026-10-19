@@ -185,6 +185,37 @@ export interface StateFrame {
   events: EventFrame[];
   commitment: string;
   shocks: ShockFrame[];
+  /** World commands recorded so far: what "save run" would hold. */
+  recorded_commands: number;
+  /** Present while a loaded recording is still playing back. */
+  replay: ReplayFrame | null;
+}
+
+export interface ReplayFrame {
+  end_tick: number;
+  commands_total: number;
+  commands_applied: number;
+}
+
+// -- recordings ------------------------------------------------------------
+
+/** A world command and the tick it was issued at. */
+export interface RecordedCommand {
+  tick: number;
+  action: CommandAction;
+  payload: Record<string, unknown>;
+}
+
+/** A run as (world, command log); replay re-simulates it. Mirrors schema.Recording. */
+export interface Recording {
+  format: 'cause-recording';
+  version: 1;
+  seed: number;
+  preset: string;
+  policy: string;
+  commitment: string;
+  end_tick: number;
+  commands: RecordedCommand[];
 }
 
 // -- commands --------------------------------------------------------------
