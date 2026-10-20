@@ -62,13 +62,13 @@ python experiments/analyze.py --runs data/runs/commitment --baseline urgency
 
 ## Status
 
-Steps 1–3 and 5 of `docs/roadmap.md` are complete, and Step 7 (the learned
-policy) is in progress: the simulation reaches equilibrium, streams over `/ws`,
+Steps 1–3 and 5–8 of `docs/roadmap.md` are complete, with Step 4 (demo polish)
+in progress: the simulation reaches equilibrium, streams over `/ws`,
 and renders on a Leaflet map with live bid explainability. The experiment
 harness runs campaigns across bid, idle and commitment policies and emits the
 comparison table, significance tests and figures.
 
-Results so far (`docs/paper/notes.md`, Findings 1–25): no bid formula beats
+Results so far (`docs/paper/notes.md`, Findings 1–38): no bid formula beats
 nearest-task while every task has the same value; once anomalies make value
 heterogeneous, a one-line urgency rule reaches the scoring ceiling; and letting
 a drone drop routine work for an urgent alert (preemption) then cuts anomaly
@@ -87,6 +87,13 @@ detection speed against cost, and no share met every pre-registered threshold
 trust-weighted bids. A follow-up variant that checks every inspection by a
 suspect drone also passed 3 of 5 (Finding 36): an oracle shows the remaining
 gap is the wait for a faulty drone's first disagreement.
+
+Deconfliction (ADRs 0014, 0016): space-time reservations remove every same-cell
+conflict at no cost but only about a fifth of close passes, because drones still
+pass one cell apart (Finding 32). Altitude layers (inspect low, cruise high,
+layer by heading) cut those passes 72%, but cost a fifth more latency. A
+one-cell halo around each reservation cuts them 98% for free, and is now the
+default whenever reservations are on (Finding 38).
 
 ## Layout
 

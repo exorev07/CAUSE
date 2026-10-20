@@ -24,12 +24,12 @@ seeds: 20
 ticks: 4000
 
 define_scenarios:
-  nominal_res:          {base: nominal, overrides: {reservations.enabled: true}}
-  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true}}
+  nominal_res:          {base: nominal, overrides: {reservations.enabled: true, reservations.halo: false}}
+  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: false}}
   anomaly_r40_drop:     {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2}}
-  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true}}
+  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true, reservations.halo: false}}
   anomaly_r25:          {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25}}
-  anomaly_r25_res:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25, reservations.enabled: true}}
+  anomaly_r25_res:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25, reservations.enabled: true, reservations.halo: false}}
 
 scenarios:
   - nominal

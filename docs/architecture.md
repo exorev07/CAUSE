@@ -41,9 +41,9 @@ conflict resolution are deliberately classical.
 |---|---|
 | `config.py` | Every tunable + the seed. One run = one `SimConfig` + a command log. |
 | `types.py` | Domain dataclasses and `StrEnum`s. Pure data. |
-| `grid.py` | Occupancy, no-fly zones, cell↔lat/lon transform, `ReservationTable` ((cell, tick slot) → holders). ADR 0014. |
-| `planner.py` | A* over the grid; returns real route cost for route-aware bidding. `plan_timed()`: windowed cooperative A* with hovering, and `route_slots()`, the one occupancy rule search and reservations share. ADR 0014. |
-| `separation.py` | Loss-of-separation metric: closest approach within each tick, events by location. Read-only, always on. ADR 0014. |
+| `grid.py` | Occupancy, no-fly zones, cell↔lat/lon transform, `ReservationTable` ((cell, tick slot) → holders). ADR 0014. With `layers > 1`, vertical edges and the layer preferences (low flight, flying against a cruise layer's direction) as edge costs; `Vertical` holds the climb physics, `edge_flight` / `flight_cost` the physical cost. ADR 0016. |
+| `planner.py` | A* over the grid; returns real route cost for route-aware bidding. `plan_timed()`: windowed cooperative A* with hovering, and `route_slots()`, the one occupancy rule search and reservations share. ADR 0014. `Path.cost` is what A* minimised; `Path.flight_cost` is distance plus climb energy, what bids and the floor read. Close-inspection assets are approached level. ADR 0016. |
+| `separation.py` | Loss-of-separation metric: closest approach within each tick, events by location. Read-only, always on. ADR 0014. In 3D when there are layers (ADR 0016). |
 | `assets.py` | Active-sensing belief dynamics; `inject_information` is the one entry point. |
 | `tasks.py` | Task generation from info-value; manager-region decomposition. |
 | `anomalies.py` | Seeded uncertainty spikes that make task value heterogeneous. ADR 0008. |
@@ -91,7 +91,8 @@ Order matters and is deliberate:
    settings from fleet-level signals (ADR 0011). `tick()` is `begin_tick()` (1–2a), this step,
    then `finish_tick()` (2c–8); the RL env calls the same three pieces so it can stop here
 2c. **Reservations** (ADR 0014, off by default) — each drone, in id order, rolls its
-   (cell, slot) claims forward over the window; a route that now clashes with a claim it can
+   (cell, slot) claims forward over the window, plus a one-cell halo around them
+   (`reservations.halo`, the default since Finding 38); a route that now clashes with a claim it can
    see (its comms component) is replanned around it. Bids stay on the plain planner; every
    route a drone is *given* (award, replan, staging, lost-link, return) is reserved at once
 3. **Auction** — safety floor → A* → sortie-feasibility floor → `policy.score()` → `GreedyAuction.resolve()`,
@@ -107,7 +108,9 @@ Order matters and is deliberate:
 4b. **Idle** — reposition floor → lost-link return (comms on: a stranded idle drone heads for
    the nearest base) → `idle_policy.decide()` → the sim executes the option.
    Repositioning drones stay `IDLE`, so they remain biddable; `HOLD` is a no-op
-5. **Movement** — advance along path, update heading; a repeated waypoint is one tick of hover
+5. **Movement** — advance along path, update heading; a repeated waypoint is one tick of hover;
+   a waypoint on another layer is reached by climbing or descending first, `ticks_per_layer`
+   per layer, billed at `drain_climb` going up (ADR 0016). Arrival needs the cell's altitude
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty (out of ground
    contact, the result is sensed now but queued, and resets ground's belief on delivery). With trust on, the
    drone first *reports*: a faulty sensor may miss a defect (a false clear); a cross-checked

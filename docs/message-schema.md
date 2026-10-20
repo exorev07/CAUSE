@@ -34,7 +34,7 @@ Carries the static payload so it is never repeated:
 |---|---|
 | `schema_version` | Reject the connection if it exceeds what the client knows |
 | `sim_id` | Run id, matches the metrics `run_id` |
-| `config` | Tick rate, grid dimensions + origin + `cell_size_deg`, safety thresholds, `trust_enabled`, `comms_enabled` (range circles are drawn only when on) |
+| `config` | Tick rate, grid dimensions + origin + `cell_size_deg` + `layer_spacing_m` (0 when flat), safety thresholds, `trust_enabled`, `comms_enabled` (range circles are drawn only when on) |
 | `obstacles` | `[x, y]` cells, layer 0. ~1500 entries — the biggest payload in the protocol |
 | `base_stations` | Position, *direct* comms range in metres (north-south cell size × `range_cells`; relay carries contact further), charging slots |
 | `assets` | **Static** metadata: type, position, criticality, close-inspection flag |
@@ -48,7 +48,8 @@ Measured at **~8.7 KB**. Contains only what changes:
 
 - `drones` — position, state, battery, trust, `maintenance` (`ok` / `alerted` /
   `in_service`; an alert stands until servicing clears it), `in_contact` (ground
-  hears it this tick, directly or by relay; always true with comms off), heading, task,
+  hears it this tick, directly or by relay; always true with comms off), `layer` and
+  continuous `alt` (in layers; between two while climbing), heading, task,
   `path_rev`, `path`, ETA
 - `assets` — **mutable fields only**: `uncertainty`, `info_value`, `last_inspected_tick`
 - `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound
@@ -78,7 +79,7 @@ stays reproducible from `(seed, command log)`.
 | Action | Payload |
 |---|---|
 | `select_region` | `bounds {sw, ne}`, `priority` 1–5, optional `min_coverage` |
-| `add_no_fly_zone` | `polygon` (≥3 points), `blocked_layers`, `label` |
+| `add_no_fly_zone` | `polygon` (≥3 points), optional `blocked_layers` (omitted: every layer, ADR 0016), `label` |
 | `remove_no_fly_zone` | `id` |
 | `set_pause` | `paused` |
 | `step` | `ticks` 1–1000 (only meaningful while paused) |

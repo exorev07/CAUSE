@@ -384,3 +384,27 @@ Choices made while building it that the sections above did not settle:
 - **Off is untouched.** `_step_reservations` and `_reserve_now` return at once,
   `_fly_route` returns the plain route, and the separation tracker only reads
   positions. Tested: `window_ticks = 0` reproduces off exactly.
+
+## Addendum (2026-10-20): the halo becomes the default
+
+ADR 0016's campaign (Finding 38) ran a control arm in which every claimed cell
+also claims its 8 neighbours on the same layer (`reservations.halo`). On
+`anomaly` it cut separation events 98% against this ADR's one-cell table
+(10.9 → 0.2 per run for `nearest`, 10.4 → 0.2 for `urgency+preempt`, 20 seeds),
+with completion, latency and energy all within 0.2%. Its price is ~11–13
+detour cells and ~5–6 hover ticks per run. That closes exactly the residue H1b
+failed on: drones passing one cell apart.
+
+So `ReservationConfig.halo` now defaults to **True**: turning reservations on
+gets the halo. Reservations themselves stay off by default, so the default
+world is unchanged.
+
+- **Finding 32 stands as the pre-registered result.** H1b failed at 70% and is
+  reported that way. The halo was a reported arm of a later campaign, not part
+  of this ADR's pre-registration, and is written up as the follow-up fix, never
+  as rescuing H1b.
+- **Reproducibility:** `configs/reservations.yaml` and `configs/altitude.yaml`
+  pin `reservations.halo: false` on every arm that ran without it, so both
+  campaigns still re-run bit-identically.
+- The halo grows only what a drone publishes; its own clash check uses its
+  bare route (ADR 0016 Implementation notes).

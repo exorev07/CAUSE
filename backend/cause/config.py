@@ -257,9 +257,11 @@ class ReservationConfig:
     # the planning resolution, so a finer threshold would score what the table
     # cannot see (ADR 0014, "Thresholds and why").
     separation_cells: float = 1.0
-    # Also claim the 8 cells around every claimed cell: the 2D answer to drones
-    # passing one cell apart (Finding 32), and ADR 0016's control arm.
-    halo: bool = False
+    # Also claim the 8 cells around every claimed cell. A one-cell table lets
+    # drones pass one cell apart (Finding 32); the halo cuts that residue 98% at
+    # no measurable cost (Finding 38), so it is the default. Campaigns before
+    # 2026-10-20 ran without it and pin `reservations.halo: false`.
+    halo: bool = True
 
 
 @dataclass(frozen=True)

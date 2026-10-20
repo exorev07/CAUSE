@@ -28,20 +28,20 @@ seeds: 20
 ticks: 4000
 
 define_scenarios:
-  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true}}
+  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: false}}
   anomaly_halo:         {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: true}}
-  anomaly_alt:          {base: anomaly, overrides: {reservations.enabled: true, grid.layers: 3}}
+  anomaly_alt:          {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: false, grid.layers: 3}}
   anomaly_alt_only:     {base: anomaly, overrides: {grid.layers: 3}}
   # One cruise layer: no heading split, so the break-even goes back to 16 cells.
-  anomaly_alt1:         {base: anomaly, overrides: {reservations.enabled: true, grid.layers: 2, altitude.low_factor: 2.0}}
-  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true}}
-  anomaly_alt_r40:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true, grid.layers: 3}}
-  nominal_res:          {base: nominal, overrides: {reservations.enabled: true}}
+  anomaly_alt1:         {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: false, grid.layers: 2, altitude.low_factor: 2.0}}
+  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true, reservations.halo: false}}
+  anomaly_alt_r40:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true, reservations.halo: false, grid.layers: 3}}
+  nominal_res:          {base: nominal, overrides: {reservations.enabled: true, reservations.halo: false}}
   nominal_halo:         {base: nominal, overrides: {reservations.enabled: true, reservations.halo: true}}
-  nominal_alt:          {base: nominal, overrides: {reservations.enabled: true, grid.layers: 3}}
-  energy_scarce_res:    {base: energy_scarce, overrides: {reservations.enabled: true}}
-  energy_scarce_alt:    {base: energy_scarce, overrides: {reservations.enabled: true, grid.layers: 3}}
-  energy_scarce_alt1:   {base: energy_scarce, overrides: {reservations.enabled: true, grid.layers: 2, altitude.low_factor: 2.0}}
+  nominal_alt:          {base: nominal, overrides: {reservations.enabled: true, reservations.halo: false, grid.layers: 3}}
+  energy_scarce_res:    {base: energy_scarce, overrides: {reservations.enabled: true, reservations.halo: false}}
+  energy_scarce_alt:    {base: energy_scarce, overrides: {reservations.enabled: true, reservations.halo: false, grid.layers: 3}}
+  energy_scarce_alt1:   {base: energy_scarce, overrides: {reservations.enabled: true, reservations.halo: false, grid.layers: 2, altitude.low_factor: 2.0}}
 
 scenarios:
   - anomaly_res
