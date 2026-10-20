@@ -55,7 +55,7 @@ from .bidding.idle import (
 from .bidding.policy import BidContext, BidPolicy, Observation, PeerSnapshot, TaskView
 from .bidding.safety import SafetyFloor
 from .config import AuctionConfig, SimConfig
-from .grid import Grid, ReservationTable
+from .grid import Grid, ReservationTable, Vertical
 from .metrics import MetricsLogger
 from .planner import Path as Route
 from .planner import PathPlanner, route_slots
@@ -283,7 +283,11 @@ class Simulation:
         self.config = config or SimConfig()
         self.rng = np.random.default_rng(self.config.seed)
 
-        self.grid = Grid(self.config.grid)
+        self.grid = Grid(
+            self.config.grid, Vertical.from_config(self.config.altitude, self.config.drones)
+        )
+        # Zero when flat, so no route ever has a layer change to time.
+        self.ticks_per_layer = self.grid.vertical.ticks_per_layer if self.grid.layers > 1 else 0.0
         self._scatter_obstacles()
 
         self.reservations = ReservationTable()
@@ -377,8 +381,17 @@ class Simulation:
             self.config.reservations.separation_cells,
             [b.cell for b in base_stations],
             [a.cell for a in self.state.assets.values()],
+            spacing=self.config.altitude.layer_spacing_cells if self.grid.layers > 1 else 0.0,
         )
-        self._pos_before: dict[str, tuple[float, float]] = {}
+        # (x, y, height in cells) before this tick's movement.
+        self._pos_before: dict[str, tuple[float, float, float]] = {}
+
+        # 2.5D (ADR 0016 §5): close-inspection assets are approached level.
+        if self.grid.layers > 1:
+            self.planner.level_goals = frozenset(
+                a.cell for a in self.state.assets.values() if a.requires_close_inspection
+            )
+            self.planner.approach_cells = self.config.altitude.approach_cells
 
     # -- setup ------------------------------------------------------------
 
@@ -403,7 +416,11 @@ class Simulation:
             h = int(self.rng.integers(4, 14))
             x = int(self.rng.integers(1, max(2, g.width - w - 1)))
             y = int(self.rng.integers(1, max(2, g.height - h - 1)))
-            self.grid.add_obstacle_rect(x, y, x + w, y + h)
+            # Draw only when the share is set, or every later draw would shift
+            # and the default world would stop reproducing.
+            low = self.config.altitude.low_obstacle_fraction
+            on_l0_only = low > 0.0 and g.layers > 1 and bool(self.rng.random() < low)
+            self.grid.add_obstacle_rect(x, y, x + w, y + h, 0 if on_l0_only else None)
 
     def _make_base_stations(self) -> list[BaseStation]:
         g = self.config.grid
@@ -789,14 +806,16 @@ class Simulation:
 
                 # Second half of the floor, once the route is priced. Still
                 # before the policy, so the ordering guarantee is unchanged.
-                energy = self.safety.sortie_energy(path.cost, task.inspection_duration)
+                # Bids and the floor read the physical cost: layer preferences
+                # shape the route, never what it is judged to cost (ADR 0016 §3).
+                energy = self.safety.sortie_energy(path.flight_cost, task.inspection_duration)
                 if not self.safety.check_sortie(drone.battery, energy).allowed:
                     continue
 
                 ctx = BidContext(
                     observation=obs,
                     task=view,
-                    path_cost=path.cost,
+                    path_cost=path.flight_cost,
                     path_length=len(path.cells),
                     reachable=True,
                     sortie_energy=energy,
@@ -810,7 +829,7 @@ class Simulation:
                         task_id=task.id,
                         value=value,
                         components=components,
-                        path_cost=path.cost,
+                        path_cost=path.flight_cost,
                     )
                 )
 
@@ -951,11 +970,11 @@ class Simulation:
                 path = self.planner.plan(drone.cell, task.cell)
                 if path is None:
                     continue
-                energy = self.safety.sortie_energy(path.cost, task.inspection_duration)
+                energy = self.safety.sortie_energy(path.flight_cost, task.inspection_duration)
                 if not self.safety.check_sortie(drone.battery, energy).allowed:
                     continue
-                if best is None or path.cost < best_cost:
-                    best, best_cost = drone, path.cost
+                if best is None or path.flight_cost < best_cost:
+                    best, best_cost = drone, path.flight_cost
             if best is None:
                 continue
             self._abandon(best, f"preempted for urgent {task.id}")
@@ -1201,7 +1220,7 @@ class Simulation:
         if timed is None:
             self.state.reservation_failures += 1
             return plain
-        self.state.reservation_detour += max(0.0, timed.cost - plain.cost)
+        self.state.reservation_detour += max(0.0, timed.flight_cost - plain.flight_cost)
         previous: Cell = drone.cell
         for cell in timed.cells:
             if cell == previous:
@@ -1238,6 +1257,8 @@ class Simulation:
                 horizon,
                 previous=drone_mod.previous_waypoint(drone),
                 wait_left=drone.wait_left,
+                ticks_per_layer=self.ticks_per_layer,
+                alt=drone.alt,
             )
             route = {(c, s) for c, s in route if c not in self._pads}
             if drone.state == DroneState.RETURNING:
@@ -1251,8 +1272,27 @@ class Simulation:
     def _publish(self, drone: Drone, now: int, horizon: int) -> None:
         self.reservations.release_drone(drone.id)
         route, hold = self._claims(drone, now, horizon)
-        for cell, slot in route | hold:
+        claims = route | hold
+        if self.config.reservations.halo:
+            claims = self._with_halo(claims)
+        for cell, slot in claims:
             self.reservations.reserve(cell, slot, drone.id)
+
+    def _with_halo(self, claims: set[tuple[Cell, int]]) -> set[tuple[Cell, int]]:
+        """Claims plus the 8 cells around each, on the same layer (ADR 0016 §9).
+
+        Only what a drone publishes grows; its own clash check still uses its
+        bare route, so it is kept a cell away from others, not from itself.
+        """
+        grid = self.grid
+        out = set(claims)
+        for (x, y, layer), slot in claims:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    cell = (x + dx, y + dy, layer)
+                    if cell not in self._pads and grid.in_bounds(cell):
+                        out.add((cell, slot))
+        return out
 
     def _reserve_now(self, drone: Drone) -> None:
         """Publish a drone's claims at once, so drones planning later this tick see them."""
@@ -1319,11 +1359,33 @@ class Simulation:
         )
 
     def _step_movement(self, dt: float) -> None:
-        self._pos_before = {d.id: (d.pos[0], d.pos[1]) for d in self.state.drones.values()}
+        spacing = self.separation.spacing
+        self._pos_before = {
+            d.id: (d.pos[0], d.pos[1], d.alt * spacing) for d in self.state.drones.values()
+        }
         for drone in self.state.drones.values():
-            arrived = drone_mod.advance(drone, dt, self.config.drones)
+            arrived = drone_mod.advance(drone, dt, self.config.drones, self.ticks_per_layer)
             if arrived and drone_mod.is_repositioning(drone):
                 drone_mod.stop_reposition(drone)  # there: hold until the next decision
+        if self.grid.layers >= 3:
+            self._count_cruise()
+
+    def _count_cruise(self) -> None:
+        """Level distance flown on cruise layers, and how much against their direction.
+
+        The heading rule is a cost, so A* breaks it when obeying costs more;
+        this is how often (ADR 0016 §4, `rule_breaks`).
+        """
+        for drone in self.state.drones.values():
+            layer = drone.pos[2]
+            before = self._pos_before[drone.id]
+            if layer == 0 or drone.alt != layer:
+                continue
+            dx = drone.pos[0] - before[0]
+            moved = math.hypot(dx, drone.pos[1] - before[1])
+            self.state.cruise_distance += moved
+            if (layer % 2 == 1 and dx < 0) or (layer % 2 == 0 and dx > 0):
+                self.state.against_rule_distance += moved
 
     def _step_execution(self) -> None:
         for drone in self.state.drones.values():
@@ -1502,6 +1564,7 @@ class Simulation:
     def _step_battery(self, dt: float) -> None:
         for drone in self.state.drones.values():
             was_flying = drone.state != DroneState.GROUNDED
+            self.state.climb_ticks += drone.climb_ticks
             drone_mod.apply_battery(drone, dt, self.config.drones)
 
             if was_flying and drone.state == DroneState.GROUNDED:

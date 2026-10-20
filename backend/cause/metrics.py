@@ -196,6 +196,15 @@ def separation_summary(state: SimState) -> dict[str, Any]:
         "reservation_entries_per_drone_tick": (
             round(state.reservation_entries / airborne, 4) if airborne else 0.0
         ),
+        # 2.5D (ADR 0016); zero in a flat world.
+        "separation_vertical": state.separation_vertical,
+        "climb_ticks": round(state.climb_ticks, 4),
+        "cruise_distance": round(state.cruise_distance, 4),
+        "against_rule_share": (
+            round(state.against_rule_distance / state.cruise_distance, 4)
+            if state.cruise_distance
+            else 0.0
+        ),
     }
 
 

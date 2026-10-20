@@ -16,6 +16,8 @@ interface Props {
   minBatteryToBid: number;
   trustEnabled: boolean;
   trustAlertThreshold: number;
+  /** 0 in a flat world, where there is no altitude to show. */
+  layerSpacingM: number;
 }
 
 const MAINTENANCE_LABELS: Record<Exclude<MaintenanceStateName, 'ok'>, string> = {
@@ -96,6 +98,7 @@ function DroneRow({
   minBatteryToBid,
   trustEnabled,
   trustAlertThreshold,
+  layerSpacingM,
 }: {
   drone: DroneFrame;
   award: AwardFrame | undefined;
@@ -104,6 +107,7 @@ function DroneRow({
   minBatteryToBid: number;
   trustEnabled: boolean;
   trustAlertThreshold: number;
+  layerSpacingM: number;
 }) {
   const belowFloor = drone.battery < minBatteryToBid;
 
@@ -152,6 +156,13 @@ function DroneRow({
           <div>
             heading {drone.heading.toFixed(0)}&deg; · {drone.speed.toFixed(1)} c/t
           </div>
+          {layerSpacingM > 0 && (
+            // L0 flies one spacing above ground: 30 / 60 / 90 m at the default.
+            <div>
+              alt {((drone.alt + 1) * layerSpacingM).toFixed(0)} m · L{drone.layer}
+              {drone.alt !== drone.layer && ' (changing)'}
+            </div>
+          )}
           {award && <BidBreakdown award={award} />}
         </div>
       )}
@@ -166,6 +177,7 @@ export function FleetPanel({
   minBatteryToBid,
   trustEnabled,
   trustAlertThreshold,
+  layerSpacingM,
 }: Props) {
   // Awards arrive only on ticks where the auction cleared, so hold the most
   // recent one per drone rather than clearing the panel between rounds.
@@ -191,6 +203,7 @@ export function FleetPanel({
             minBatteryToBid={minBatteryToBid}
             trustEnabled={trustEnabled}
             trustAlertThreshold={trustAlertThreshold}
+            layerSpacingM={layerSpacingM}
           />
         ))}
       </div>

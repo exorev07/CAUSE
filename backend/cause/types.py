@@ -79,6 +79,11 @@ class Drone:
     pos: tuple[float, float, int]  # continuous x,y + discrete layer
     home_base: Cell
     state: DroneState = DroneState.IDLE
+    # Continuous altitude in layers (ADR 0016 §2). Equal to pos[2] except while
+    # climbing or descending, when pos[2] is the layer it left. Always 0 when flat.
+    alt: float = 0.0
+    # Ticks spent climbing this tick, so the battery step can charge drain_climb.
+    climb_ticks: float = 0.0
     battery: float = 100.0
 
     # Reliability score from cross-checked inspections (ADR 0012). Stays at 1.0
@@ -404,3 +409,8 @@ class SimState:
     reservation_waits: int = 0  # hover ticks planned into routes
     reservation_detour: float = 0.0  # reserved minus plain route length, summed
     reservation_entries: int = 0  # table size summed over ticks (heartbeat payload)
+    # 2.5D (ADR 0016). All stay 0 in a flat world.
+    climb_ticks: float = 0.0  # fleet time spent climbing, billed at drain_climb
+    cruise_distance: float = 0.0  # level flight on cruise layers
+    against_rule_distance: float = 0.0  # the part flown against the layer's direction
+    separation_vertical: int = 0  # events with the pair at different heights

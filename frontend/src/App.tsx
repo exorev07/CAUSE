@@ -34,7 +34,7 @@ export default function App() {
             bounds.ne,
             [bounds.ne[0], bounds.sw[1]],
           ],
-          blocked_layers: [0],
+          // No blocked_layers: the zone blocks every altitude layer (ADR 0016).
           label: 'manager zone',
         });
       } else {
@@ -115,6 +115,7 @@ export default function App() {
                 minBatteryToBid={init.config.min_battery_to_bid}
                 trustEnabled={init.config.trust_enabled}
                 trustAlertThreshold={init.config.trust_alert_threshold}
+                layerSpacingM={init.config.grid.layer_spacing_m}
               />
               <TaskPanel state={state} />
             </>

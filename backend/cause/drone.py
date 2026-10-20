@@ -41,12 +41,16 @@ def is_repositioning(drone: Drone) -> bool:
     return drone.state == DroneState.IDLE and drone.staging is not None
 
 
-def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
+def advance(
+    drone: Drone, dt: float, config: DroneConfig, ticks_per_layer: float = 0.0
+) -> bool:
     """Move the drone along its path. Returns True on arrival at the final cell.
 
     Positions are continuous so the dashboard gets smooth motion, while planning
     stays on discrete cells. The drone walks toward the next waypoint at `speed`,
-    consuming waypoints as it reaches them.
+    consuming waypoints as it reaches them. A waypoint on another layer is
+    reached by changing altitude first, `ticks_per_layer` per layer, then
+    flying level: the timing `planner.route_slots` and the timed search assume.
     """
     repositioning = is_repositioning(drone)
     if drone.state not in (DroneState.MOVING, DroneState.RETURNING) and not repositioning:
@@ -72,11 +76,25 @@ def advance(drone: Drone, dt: float, config: DroneConfig) -> bool:
                 drone.path_index += 1
             continue
         tx, ty, tlayer = float(target[0]), float(target[1]), target[2]
+        if drone.alt != tlayer:
+            # Climb or descend in place. The time budget is in cells, so a layer
+            # costs ticks_per_layer ticks' worth of it.
+            gap = tlayer - drone.alt
+            need = abs(gap) * ticks_per_layer * drone.speed
+            used = min(need, remaining)
+            if gap > 0:
+                drone.climb_ticks += used / drone.speed
+            if used >= need:
+                drone.alt = float(tlayer)
+                layer = tlayer
+            else:
+                drone.alt += gap * used / need
+            remaining -= used
+            if remaining <= 0.0:
+                break
         dx, dy = tx - x, ty - y
         distance = math.hypot(dx, dy)
 
-        # Layer changes are instantaneous in 2D; the 2.5D phase gives them a
-        # traversal cost of their own.
         if distance < 1e-9:
             x, y, layer = tx, ty, tlayer
             drone.path_index += 1
@@ -136,6 +154,10 @@ def apply_battery(drone: Drone, dt: float, config: DroneConfig) -> None:
         return
 
     used = drain_rate(drone, config) * dt
+    if drone.climb_ticks:
+        # Climbing time was billed at the level rate above; top it up to drain_climb.
+        used += (config.drain_climb - config.drain_move) * drone.climb_ticks
+        drone.climb_ticks = 0.0
     drone.battery = max(0.0, drone.battery - used)
     drone.energy_used += used
     drone.flight_time_s += dt
@@ -190,5 +212,11 @@ def begin_inspection(drone: Drone, duration: int) -> None:
 
 
 def is_at(drone: Drone, cell: tuple[int, int, int], tolerance: float = 0.75) -> bool:
-    """Whether the drone is close enough to a cell to act on it."""
+    """Whether the drone is close enough to a cell to act on it.
+
+    Altitude counts: a drone cruising over its asset, or over its pad, has not
+    arrived until it is down on the cell's layer.
+    """
+    if abs(drone.alt - cell[2]) > 1e-6:
+        return False
     return math.hypot(drone.pos[0] - cell[0], drone.pos[1] - cell[1]) <= tolerance

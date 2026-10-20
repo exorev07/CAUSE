@@ -20,7 +20,9 @@ class GridConfig:
 
     width: int = 200
     height: int = 200
-    layers: int = 1  # >1 from Step 6 (2.5D altitude); see docs/roadmap.md
+    # 1 is flat, every result before ADR 0016. 3 is the 2.5D world: L0 for
+    # takeoff, landing and inspection, L1 and L2 for cruise. See AltitudeConfig.
+    layers: int = 1
 
     # IIIT Naya Raipur campus, give or take -- the demo region.
     origin_lat: float = 21.1938
@@ -49,6 +51,9 @@ class DroneConfig:
     drain_move: float = 0.012
     drain_inspect: float = 0.005
     drain_climb: float = 0.030
+    # Vertical speed in cells/tick: a multirotor climbs at roughly a third of its
+    # cruise speed. One 1.5-cell layer then takes 2.25 ticks (ADR 0016 §2).
+    climb_speed: float = 2.0 / 3.0
 
     charge_rate: float = 0.9  # per tick while docked
     # A drone on the charger takes routine work only from this charge up; urgent
@@ -252,6 +257,42 @@ class ReservationConfig:
     # the planning resolution, so a finer threshold would score what the table
     # cannot see (ADR 0014, "Thresholds and why").
     separation_cells: float = 1.0
+    # Also claim the 8 cells around every claimed cell: the 2D answer to drones
+    # passing one cell apart (Finding 32), and ADR 0016's control arm.
+    halo: bool = False
+
+
+@dataclass(frozen=True)
+class AltitudeConfig:
+    """2.5D layers: what a layer is, and the preferences A* flies them by (ADR 0016).
+
+    Only read when `grid.layers > 1`, so a flat world is untouched. The
+    preferences are costs, never rules: A* still picks climb, wait or detour by
+    total cost, as Initial-Plan.md asks. They shape *where* traffic flies, and
+    are kept out of everything physical (bids, the sortie floor) by
+    `Path.flight_cost`.
+    """
+
+    # 30 m between layers at ~20 m per cell. Two drones level on adjacent layers
+    # are then 1.5 cells apart: separated at the 1-cell threshold.
+    layer_spacing_cells: float = 1.5
+    # A horizontal cell on L0 costs this much. Climbing to L1 and back costs ~16
+    # cells and to L2 ~32, so eastbound legs climb above ~8 cells and westbound
+    # above ~16. The gate found nothing more is reached below a 16-cell break-even
+    # (Finding 37); 3.0 is what brings the two-layer westbound climb down to it.
+    low_factor: float = 3.0
+    # Cruising against your layer's direction costs (1 + this) per cell: L1 is
+    # for eastbound (dx > 0), L2 westbound, the semicircular rule as a cost. At
+    # 1.0 a westbound leg long enough to climb prefers L2 to breaking the rule
+    # on L1. Only with three or more layers: with two there is one cruise layer.
+    heading_factor: float = 1.0
+    # A close-inspection asset is approached level: no vertical edges within
+    # this many cells of it, so the drone is down on L0 before the last stretch.
+    approach_cells: int = 3
+    # Share of scattered obstacles that block L0 only, so traffic can climb over
+    # them. 0 keeps the horizontal geometry identical to the flat world, so a
+    # campaign difference comes from separation, not from shorter routes.
+    low_obstacle_fraction: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -296,6 +337,7 @@ class SimConfig:
     trust: TrustConfig = field(default_factory=TrustConfig)
     comms: CommsConfig = field(default_factory=CommsConfig)
     reservations: ReservationConfig = field(default_factory=ReservationConfig)
+    altitude: AltitudeConfig = field(default_factory=AltitudeConfig)
     auction: AuctionConfig = field(default_factory=AuctionConfig)
 
     base_station_count: int = 2

@@ -1,0 +1,59 @@
+# 2.5D altitude (ADR 0016 §9): does "inspect low, cruise high, layer by heading"
+# separate Finding 32's residue, what does it cost, and does a wider 2D table
+# (the halo) do as well?
+#
+#   python experiments/run_experiment.py --config experiments/configs/altitude.yaml --jobs 8
+#
+# The gate (Finding 37) found A = 85-89% of the residue addressable at a 16-cell
+# break-even, and up to ~37% more energy. Trust off; 10 drones; comms off unless
+# named. The reservations arms are re-run here rather than borrowed from
+# data/runs/reservations/, so every comparison is inside one directory.
+#
+# Pre-registered (ADR 0016 §9), each altitude arm against `<scenario>_res`, paired
+# by (policy, seed):
+#   H1a  `anomaly_alt`: no 1-cell event between two drones level on different
+#        layers for the whole tick (else a bug)
+#   H1b  `anomaly_alt`: 1-cell separation events fall >= 50% (0.6 x A, A = 85%),
+#        p < 0.05, one-sided paired Wilcoxon
+#   H2   `nominal_alt`, `anomaly_alt`, `energy_scarce_alt`: completion within 1
+#        point, groundings not up, mean latency up <= 8%
+#   H3   `anomaly_alt_r40` vs `anomaly_r40_drop_res`: the cut is >= 75% of its
+#        comms-off size
+# Reported: halo vs altitude, the one-cruise-layer arm, energy, climb ticks,
+# against-rule share, the 0.5/2-cell levels, vertical events.
+
+name: altitude
+policies: [nearest, urgency+preempt]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_res:          {base: anomaly, overrides: {reservations.enabled: true}}
+  anomaly_halo:         {base: anomaly, overrides: {reservations.enabled: true, reservations.halo: true}}
+  anomaly_alt:          {base: anomaly, overrides: {reservations.enabled: true, grid.layers: 3}}
+  anomaly_alt_only:     {base: anomaly, overrides: {grid.layers: 3}}
+  # One cruise layer: no heading split, so the break-even goes back to 16 cells.
+  anomaly_alt1:         {base: anomaly, overrides: {reservations.enabled: true, grid.layers: 2, altitude.low_factor: 2.0}}
+  anomaly_r40_drop_res: {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true}}
+  anomaly_alt_r40:      {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40, comms.dropout: 0.2, reservations.enabled: true, grid.layers: 3}}
+  nominal_res:          {base: nominal, overrides: {reservations.enabled: true}}
+  nominal_halo:         {base: nominal, overrides: {reservations.enabled: true, reservations.halo: true}}
+  nominal_alt:          {base: nominal, overrides: {reservations.enabled: true, grid.layers: 3}}
+  energy_scarce_res:    {base: energy_scarce, overrides: {reservations.enabled: true}}
+  energy_scarce_alt:    {base: energy_scarce, overrides: {reservations.enabled: true, grid.layers: 3}}
+  energy_scarce_alt1:   {base: energy_scarce, overrides: {reservations.enabled: true, grid.layers: 2, altitude.low_factor: 2.0}}
+
+scenarios:
+  - anomaly_res
+  - anomaly_halo
+  - anomaly_alt
+  - anomaly_alt_only
+  - anomaly_alt1
+  - anomaly_r40_drop_res
+  - anomaly_alt_r40
+  - nominal_res
+  - nominal_halo
+  - nominal_alt
+  - energy_scarce_res
+  - energy_scarce_alt
+  - energy_scarce_alt1

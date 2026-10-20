@@ -33,6 +33,8 @@ export interface GridInfo {
   layers: number;
   origin: LatLon;
   cell_size_deg: number;
+  /** Height between altitude layers (ADR 0016); 0 in a flat world. */
+  layer_spacing_m: number;
 }
 
 export interface ConfigInfo {
@@ -84,6 +86,8 @@ export interface DroneFrame {
   id: string;
   pos: LatLon;
   layer: number;
+  /** Continuous altitude in layers; between two while climbing. */
+  alt: number;
   state: DroneStateName;
   battery: number;
   trust: number;

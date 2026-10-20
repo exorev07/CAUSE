@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from .grid import Grid, ReservationTable
+from .grid import DIAGONAL, Grid, ReservationTable
 from .types import Cell
 
 # A timed-search state: a cell and its tick slot, or None past the window.
 Node = tuple[Cell, int | None]
+Neighbors = Callable[[Cell], list[tuple[Cell, float]]]
 
 
 def occupancy(t0: float, t1: float) -> range:
@@ -39,6 +41,8 @@ def route_slots(
     horizon: float,
     previous: Cell | None = None,
     wait_left: float = 0.0,
+    ticks_per_layer: float = 0.0,
+    alt: float | None = None,
 ) -> set[tuple[Cell, int]]:
     """Every (cell, slot) a drone at `pos` flying `cells` occupies before `horizon`.
 
@@ -46,9 +50,12 @@ def route_slots(
     first half and in the cell it enters for the second. A waypoint equal to the
     one before it (`previous` for the first) is one tick of hovering, the rule
     `drone.advance` flies; `wait_left` is what remains of a hover under way.
+    A layer change takes `ticks_per_layer` per layer, measured from `alt` (the
+    drone's continuous altitude, if it is mid-climb) for the first leg.
     """
     x, y, layer = pos
     here: Cell = (int(round(x)), int(round(y)), layer)
+    z = float(layer) if alt is None else alt
     t = start_time
     out: set[tuple[Cell, int]] = set()
     for i, cell in enumerate(cells):
@@ -60,6 +67,9 @@ def route_slots(
             t += hover
         else:
             t1 = t + math.hypot(cell[0] - x, cell[1] - y) / speed
+            if cell[2] != z:
+                t1 += abs(cell[2] - z) * ticks_per_layer
+                z = float(cell[2])
             mid = (t + t1) / 2
             spans = [(here, t, mid), (cell, mid, t1)]
             t = t1
@@ -79,10 +89,15 @@ class Path:
     `cost` is what feeds the bid -- whatever route A* actually found, including
     every detour around an obstacle or no-fly zone. That is the point of
     route-aware bidding: the drone bids on the trip it will really make.
+
+    With layers, `cost` is what A* minimised, layer preferences included, and
+    `flight` is the physical cost of the same cells (ADR 0016 §3). Anything
+    that reads a route as energy or distance uses `flight_cost`.
     """
 
     cells: list[Cell]
     cost: float
+    flight: float | None = None  # None: the same as `cost` (a flat world)
 
     def __len__(self) -> int:
         return len(self.cells)
@@ -91,20 +106,26 @@ class Path:
     def is_empty(self) -> bool:
         return not self.cells
 
+    @property
+    def flight_cost(self) -> float:
+        """Distance plus climb energy, in cells of level flight. No preferences."""
+        return self.cost if self.flight is None else self.flight
 
-def octile_distance(a: Cell, b: Cell) -> float:
+
+def octile_distance(a: Cell, b: Cell, per_layer: float = 0.0) -> float:
     """Admissible heuristic for 8-connected movement.
 
     Straight-line (Euclidean) would also be admissible but is looser, so it
     expands more nodes. Manhattan would *over*-estimate with diagonals allowed
-    and could return non-optimal paths.
+    and could return non-optimal paths. `per_layer` must not exceed the
+    cheapest layer change (`Grid.layer_heuristic`) or it stops being admissible.
     """
     dx = abs(a[0] - b[0])
     dy = abs(a[1] - b[1])
     dlayer = abs(a[2] - b[2])
     straight = max(dx, dy) - min(dx, dy)
     diagonal = min(dx, dy)
-    return straight + 1.41421356 * diagonal + 2.5 * dlayer
+    return straight + 1.41421356 * diagonal + per_layer * dlayer
 
 
 class PathPlanner:
@@ -117,9 +138,36 @@ class PathPlanner:
         # times in one round, and A* is the expensive part of a tick.
         self._cache: dict[tuple[Cell, Cell], Path | None] = {}
         self._cache_revision = -1
+        # Close-inspection assets are approached level (ADR 0016 §5): no layer
+        # change within `approach_cells` of one. Empty in a flat world.
+        self.level_goals: frozenset[Cell] = frozenset()
+        self.approach_cells = 0
 
     def invalidate_cache(self) -> None:
         self._cache.clear()
+
+    def _neighbors_for(self, start: Cell, goal: Cell) -> Neighbors:
+        """`grid.neighbors`, minus layer changes near a level-approach goal.
+
+        Not applied when the drone already starts inside the approach zone off
+        the goal's layer (a replan right next to the asset): it could not get
+        down at all, and a route that exists beats a level one.
+        """
+        neighbors = self.grid.neighbors
+        if goal not in self.level_goals:
+            return neighbors
+        gx, gy, _ = goal
+        radius = self.approach_cells
+        if start[2] != goal[2] and max(abs(start[0] - gx), abs(start[1] - gy)) <= radius:
+            return neighbors
+
+        def level(cell: Cell) -> list[tuple[Cell, float]]:
+            out = neighbors(cell)
+            if max(abs(cell[0] - gx), abs(cell[1] - gy)) > radius:
+                return out
+            return [(n, c) for n, c in out if n[2] == cell[2]]
+
+        return level
 
     def plan(self, start: Cell, goal: Cell, *, max_expansions: int = 20000) -> Path | None:
         """Cheapest route from `start` to `goal`, or None if unreachable.
@@ -202,13 +250,18 @@ class PathPlanner:
                 return None
 
         start_key = key(start, start_time)
-        # node -> (distance flown, time, waits used, parent)
+        # node -> (distance flown, time, waits used, parent). With layers, the
+        # search minimises cost (preferences included) while "distance flown"
+        # and time stay physical: a climb takes ticks_per_layer, whatever it costs.
         info: dict[Node, tuple[float, float, int, Node | None]] = {
             start_key: (0.0, start_time, 0, None)
         }
         g_score: dict[Node, float] = {start_key: 0.0}
+        flat = grid.layers == 1
+        per_layer = grid.layer_heuristic
+        neighbors = self._neighbors_for(start, goal)
         open_heap: list[tuple[float, int, Node]] = [
-            (octile_distance(start, goal), 0, start_key)
+            (octile_distance(start, goal, per_layer), 0, start_key)
         ]
         closed: set[Node] = set()
         seq = 0
@@ -237,9 +290,19 @@ class PathPlanner:
                 came = info[came][3]
             back = came[0] if came is not None else None
 
-            moves: list[tuple[Cell, float, float, int]] = []  # cell, g, dist, waits
-            for neighbor, step_cost in grid.neighbors(cell):
-                t1 = t + step_cost / speed
+            # cell, g, dist, waits, arrival time (None: from the distance, as flat)
+            moves: list[tuple[Cell, float, float, int, float | None]] = []
+            for neighbor, step_cost in neighbors(cell):
+                arrival: float | None = None
+                if flat:
+                    length = step_cost
+                    t1 = t + step_cost / speed
+                elif neighbor[2] == cell[2]:
+                    length = DIAGONAL if neighbor[0] != cell[0] and neighbor[1] != cell[1] else 1.0
+                    t1 = t + length / speed
+                else:
+                    ticks, length = grid.edge_flight(cell, neighbor, speed)
+                    t1 = arrival = t + ticks
                 if in_window:
                     if neighbor == back:
                         continue
@@ -250,12 +313,12 @@ class PathPlanner:
                         continue
                     if not free(neighbor, mid, t1):
                         continue
-                moves.append((neighbor, g + step_cost, dist + step_cost, waits))
+                moves.append((neighbor, g + step_cost, dist + length, waits, arrival))
             if in_window and waits < max_waits and free(cell, t, t + 1.0):
-                moves.append((cell, g + wait_cost, dist, waits + 1))
+                moves.append((cell, g + wait_cost, dist, waits + 1, t + 1.0))
 
-            for neighbor, tentative, new_dist, new_waits in moves:
-                t1 = t + 1.0 if neighbor == cell else t + (new_dist - dist) / speed
+            for neighbor, tentative, new_dist, new_waits, arrival in moves:
+                t1 = t + (new_dist - dist) / speed if arrival is None else arrival
                 nkey = key(neighbor, t1)
                 if nkey in closed or tentative >= g_score.get(nkey, math.inf):
                     continue
@@ -263,7 +326,8 @@ class PathPlanner:
                 info[nkey] = (new_dist, t1, new_waits, node)
                 seq += 1
                 heapq.heappush(
-                    open_heap, (tentative + octile_distance(neighbor, goal), seq, nkey)
+                    open_heap,
+                    (tentative + octile_distance(neighbor, goal, per_layer), seq, nkey),
                 )
         return None
 
@@ -303,8 +367,9 @@ class PathPlanner:
         # are bound locally and octile_distance is inlined. The arithmetic is the
         # same expression in the same order, so every path is bit-identical.
         heappop, heappush = heapq.heappop, heapq.heappush
-        neighbors, g_get = grid.neighbors, g_score.get
+        neighbors, g_get = self._neighbors_for(start, goal), g_score.get
         gx, gy, gl = goal
+        hl = grid.layer_heuristic  # 0.0 when flat, where dl is always 0 anyway
         inf = float("inf")
 
         while open_heap:
@@ -312,7 +377,10 @@ class PathPlanner:
             if current in closed:
                 continue
             if current == goal:
-                return self._reconstruct(came_from, current, g_score[current])
+                path = self._reconstruct(came_from, current, g_score[current])
+                if grid.layers > 1:
+                    path = Path(path.cells, path.cost, grid.flight_cost(start, path.cells))
+                return path
 
             closed.add(current)
             expansions += 1
@@ -334,9 +402,9 @@ class PathPlanner:
                     dy = ny - gy if ny > gy else gy - ny
                     dl = nl - gl if nl > gl else gl - nl
                     if dx > dy:
-                        h = dx - dy + 1.41421356 * dy + 2.5 * dl
+                        h = dx - dy + 1.41421356 * dy + hl * dl
                     else:
-                        h = dy - dx + 1.41421356 * dx + 2.5 * dl
+                        h = dy - dx + 1.41421356 * dx + hl * dl
                     heappush(open_heap, (tentative + h, steps + 1, neighbor))
 
         return None

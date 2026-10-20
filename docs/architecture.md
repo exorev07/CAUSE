@@ -171,6 +171,9 @@ Breaking any of these is a bug, not a style preference:
    and the paper's interpretability section; keeping them is free.
 7. **The backend owns the coordinate transform.** The frontend never converts
    cells to lat/lon itself.
+8. **Bids and the floor read `Path.flight_cost`, never `Path.cost`.** With
+   altitude layers, `cost` carries layer preferences (ADR 0016 §3); reading it as
+   energy would distort the sortie floor. Flat, the two are equal.
 
 ## Deliberate stubs (do NOT "helpfully" implement these)
 
@@ -180,7 +183,6 @@ first.
 
 | Stub | Where | Lands in |
 |---|---|---|
-| Altitude flat (`layers == 1`) | vertical-edge branch in `Grid.neighbors()` | Step 6 |
 | Bundles of size ≤ 1 | `Drone.bundle` | Step 6 |
 | Weather is a scripted series | `weather.py` | stays scripted — see ADR 0006 |
 

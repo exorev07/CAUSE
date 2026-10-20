@@ -11,20 +11,58 @@ which a manager dropping a no-fly zone reroutes the fleet.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
-from .config import GridConfig
+from .config import AltitudeConfig, DroneConfig, GridConfig
 from .types import Cell, NoFlyZone
+
+DIAGONAL = 1.41421356  # one diagonal step: the constant every route cost is built from
+
+
+@dataclass(frozen=True)
+class Vertical:
+    """What a layer change costs, and the layer preferences (ADR 0016 §2-4).
+
+    Energies are in cells of level flight, the unit `Path.cost` has always been
+    in, so `SafetyFloor.sortie_energy` prices a climb correctly without knowing
+    about altitude.
+    """
+
+    ticks_per_layer: float
+    up_cells: float  # energy of climbing one layer
+    down_cells: float  # descending, at the level-flight drain
+    low_factor: float
+    heading_factor: float
+
+    @classmethod
+    def from_config(cls, altitude: AltitudeConfig, drones: DroneConfig) -> Vertical:
+        ticks = altitude.layer_spacing_cells / drones.climb_speed
+        per_cell = drones.drain_move / drones.speed  # energy of one cell of level flight
+        return cls(
+            ticks_per_layer=ticks,
+            up_cells=drones.drain_climb * ticks / per_cell,
+            down_cells=drones.drain_move * ticks / per_cell,
+            low_factor=altitude.low_factor,
+            heading_factor=altitude.heading_factor,
+        )
 
 
 class Grid:
     """Occupancy grid over (x, y, layer) with mutable no-fly zones."""
 
-    def __init__(self, config: GridConfig) -> None:
+    def __init__(self, config: GridConfig, vertical: Vertical | None = None) -> None:
         self.config = config
         self.width = config.width
         self.height = config.height
         self.layers = config.layers
+        self.vertical = vertical or Vertical.from_config(AltitudeConfig(), DroneConfig())
+        # Admissible per-layer term for the A* heuristic: the cheaper way to
+        # change layer. Zero when flat, where it is never used.
+        self.layer_heuristic = (
+            min(self.vertical.up_cells, self.vertical.down_cells) if self.layers > 1 else 0.0
+        )
 
         # Static obstacles: buildings, terrain. Shape (layers, height, width).
         self.blocked = np.zeros((self.layers, self.height, self.width), dtype=bool)
@@ -61,9 +99,13 @@ class Grid:
         """Valid moves from `cell`, each with its traversal cost.
 
         8-connected within a layer. Vertical edges (climb/descend) are the 2.5D
-        extension from Step 6: altitude is just another edge type with its own
-        cost, which is why no separate "climb vs detour" decision logic is ever
-        needed -- A* picks whichever is cheaper. See Initial-Plan.md.
+        extension: altitude is just another edge type with its own cost, which
+        is why no separate "climb vs detour" decision logic is ever needed --
+        A* picks whichever is cheaper. See Initial-Plan.md and ADR 0016.
+
+        With layers, a cost also carries the layer preferences (low flight,
+        flying against a cruise layer's direction), so it is no longer distance.
+        `edge_flight` gives the physical cost of the same edge.
 
         Callers must not mutate the returned list: it is shared through the memo.
         """
@@ -78,6 +120,7 @@ class Grid:
     def _compute_neighbors(self, cell: Cell) -> list[tuple[Cell, float]]:
         x, y, layer = cell
         out: list[tuple[Cell, float]] = []
+        layered = self.layers > 1
 
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -86,17 +129,50 @@ class Grid:
                 nxt = (x + dx, y + dy, layer)
                 if self.is_free(nxt):
                     # Diagonals cost sqrt(2) so paths look natural, not stair-stepped.
-                    out.append((nxt, 1.41421356 if dx and dy else 1.0))
+                    length = DIAGONAL if dx and dy else 1.0
+                    out.append((nxt, self._layer_cost(layer, dx, length) if layered else length))
 
-        # Vertical edges. Inactive while layers == 1; the branch exists so the
-        # altitude phase is a config change plus a cost constant, nothing more.
-        if self.layers > 1:
-            for dl in (-1, 1):
+        if layered:
+            v = self.vertical
+            for dl, cost in ((-1, v.down_cells), (1, v.up_cells)):
                 nxt = (x, y, layer + dl)
                 if self.is_free(nxt):
-                    out.append((nxt, 2.5))  # climbing is pricier than level flight
+                    out.append((nxt, cost))
 
         return out
+
+    def _layer_cost(self, layer: int, dx: int, length: float) -> float:
+        """A horizontal edge's search cost on `layer` (ADR 0016 §4).
+
+        L0 is dearer, so long legs climb and short hops stay low. With three or
+        more layers, odd cruise layers are eastbound and even ones westbound,
+        and flying the wrong way costs extra. North-south edges are free on both.
+        """
+        v = self.vertical
+        if layer == 0:
+            return length * v.low_factor
+        if self.layers >= 3 and ((layer % 2 == 1 and dx < 0) or (layer % 2 == 0 and dx > 0)):
+            return length * (1.0 + v.heading_factor)
+        return length
+
+    def edge_flight(self, a: Cell, b: Cell, speed: float) -> tuple[float, float]:
+        """(ticks, energy in cells) to fly one edge: the physics, without preferences."""
+        dl = b[2] - a[2]
+        if dl:
+            v = self.vertical
+            return abs(dl) * v.ticks_per_layer, abs(dl) * (v.up_cells if dl > 0 else v.down_cells)
+        length = DIAGONAL if a[0] != b[0] and a[1] != b[1] else 1.0
+        return length / speed, length
+
+    def flight_cost(self, start: Cell, cells: list[Cell]) -> float:
+        """Physical cost of a route, in cells of level flight: what bids and the floor read."""
+        total = 0.0
+        previous = start
+        for cell in cells:
+            if cell != previous:  # a repeated cell is a hover: no distance flown
+                total += self.edge_flight(previous, cell, 1.0)[1]
+            previous = cell
+        return total
 
     # -- no-fly zones -----------------------------------------------------
 
@@ -128,11 +204,18 @@ class Grid:
         for zone in self.no_fly_zones.values():
             self._apply_zone(zone, True)
 
-    def add_obstacle_rect(self, x0: int, y0: int, x1: int, y1: int, layer: int = 0) -> None:
-        """Mark a static rectangular obstacle. Used by scenario loading."""
+    def add_obstacle_rect(
+        self, x0: int, y0: int, x1: int, y1: int, layer: int | None = None
+    ) -> None:
+        """Mark a static rectangular obstacle on one layer or, with None, on all.
+
+        All is the default because a building or a hill is a volume: one on L0
+        only would let 2.5D traffic fly straight over it (ADR 0016 §6).
+        """
         x0, x1 = max(0, min(x0, x1)), min(self.width - 1, max(x0, x1))
         y0, y1 = max(0, min(y0, y1)), min(self.height - 1, max(y0, y1))
-        self.blocked[layer, y0 : y1 + 1, x0 : x1 + 1] = True
+        layers = slice(None) if layer is None else slice(layer, layer + 1)
+        self.blocked[layers, y0 : y1 + 1, x0 : x1 + 1] = True
         self._neighbors.clear()
 
     # -- coordinate transform ---------------------------------------------

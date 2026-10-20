@@ -34,6 +34,8 @@ class GridInfo(BaseModel):
     layers: int
     origin: LatLon
     cell_size_deg: float
+    # Height between altitude layers, for the altitude readout (ADR 0016). 0 when flat.
+    layer_spacing_m: float = 0.0
 
 
 class ConfigInfo(BaseModel):
@@ -90,6 +92,8 @@ class DroneFrame(BaseModel):
     id: str
     pos: LatLon
     layer: int
+    # Continuous altitude in layers; between two while climbing (ADR 0016).
+    alt: float = 0.0
     state: str
     battery: float
     trust: float
@@ -234,7 +238,9 @@ class SelectRegionPayload(BaseModel):
 
 class AddNoFlyZonePayload(BaseModel):
     polygon: list[LatLon] = Field(min_length=3)
-    blocked_layers: list[int] = Field(default_factory=lambda: [0])
+    # None blocks every layer: a no-fly zone is a volume, and one on L0 alone
+    # would let cruise traffic fly straight over it (ADR 0016 §6).
+    blocked_layers: list[int] | None = None
     label: str = ""
 
 

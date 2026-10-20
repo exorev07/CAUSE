@@ -74,6 +74,11 @@ def build_init_frame(sim: Simulation) -> InitFrame:
                 layers=grid.layers,
                 origin=(config.grid.origin_lat, config.grid.origin_lon),
                 cell_size_deg=config.grid.cell_size_deg,
+                layer_spacing_m=(
+                    config.altitude.layer_spacing_cells * config.grid.cell_size_deg * M_PER_DEG
+                    if grid.layers > 1
+                    else 0.0
+                ),
             ),
             min_battery_to_bid=config.safety.min_battery_to_bid,
             return_to_base_battery=config.safety.return_to_base_battery,
@@ -134,6 +139,7 @@ def build_state_frame(
                 id=drone.id,
                 pos=grid.xy_to_latlon(drone.pos[0], drone.pos[1]),
                 layer=drone.pos[2],
+                alt=round(drone.alt, 3),
                 state=drone.state.value,
                 battery=round(drone.battery, 2),
                 trust=round(drone.trust, 3),
@@ -383,7 +389,11 @@ def _dispatch(sim: Simulation, cmd_id: str, action: str, payload: Any) -> Ack:
                     NoFlyZone(
                         id=zone_id,
                         polygon_cells=cells,
-                        blocked_layers=payload.blocked_layers,
+                        blocked_layers=(
+                            payload.blocked_layers
+                            if payload.blocked_layers is not None
+                            else list(range(s.grid.layers))
+                        ),
                         label=payload.label,
                         created_tick=s.state.tick,
                     )
