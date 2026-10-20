@@ -371,6 +371,12 @@ class SimState:
     # Drones pulled off routine work for an urgent task (ADR 0011).
     preemptions: int = 0
 
+    # Bundles (ADR 0017). Zero unless a bundle resolver is on. An append is a
+    # task added behind a drone's current one; a promotion is a drone starting
+    # its next bundle task straight after an inspection, with no auction between.
+    bundle_appends: int = 0
+    bundle_promotions: int = 0
+
     # Trust (ADR 0012). Fault onsets are ground truth for scoring alerts.
     defects: list[DefectRecord] = field(default_factory=list)
     maintenance_alerts: list[MaintenanceRecord] = field(default_factory=list)

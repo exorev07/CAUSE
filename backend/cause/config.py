@@ -305,9 +305,16 @@ class AuctionConfig:
     this field existed. "optimal" (Hungarian, max total bid value) is a
     reference: it answers "is greedy winner determination what limits the
     fleet?", not a proposal to replace it (ADR 0001).
+
+    "cbba" and "cbba_firm" build task bundles (ADR 0017): CBBA's converged
+    allocation, computed as sequential greedy over bundles. "cbba" rebuilds
+    every unstarted tail each tick; "cbba_firm" holds a tail until reached.
     """
 
     resolver: str = "greedy"
+    # Most tasks one drone may hold, the one it is on included. Read only by
+    # the bundle resolvers; at 1 they reduce to greedy exactly.
+    bundle_max: int = 3
 
 
 @dataclass(frozen=True)

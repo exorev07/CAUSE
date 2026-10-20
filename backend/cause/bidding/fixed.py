@@ -20,6 +20,15 @@ from .policy import BidContext
 _PATH_COST_SCALE = 120.0  # cells; a route this long contributes ~1.0 of penalty
 
 
+def arrival_cells(ctx: BidContext) -> float:
+    """When the drone reaches the task, in cells of flight: route plus queued work.
+
+    Equal to `path_cost` for a free drone (`lead_cells` is 0.0, and x + 0.0 is
+    x exactly), so no bid recorded before bundles changes by a bit.
+    """
+    return ctx.path_cost + ctx.lead_cells
+
+
 class FixedFormulaBidPolicy:
     """Weighted sum of info value, route cost, battery headroom, trust, priority."""
 
@@ -43,8 +52,10 @@ class FixedFormulaBidPolicy:
         priority = w.priority * (task.priority / 5.0)
 
         # What it costs: the real A* route, so detours around no-fly zones are
-        # priced in rather than hidden behind straight-line distance.
-        path_penalty = -w.path_cost * min(1.0, ctx.path_cost / _PATH_COST_SCALE)
+        # priced in rather than hidden behind straight-line distance. Plus any
+        # work queued ahead of it (ADR 0017 §2): a bundle bid is priced on when
+        # the drone gets there, not on how far the last hop is.
+        path_penalty = -w.path_cost * min(1.0, arrival_cells(ctx) / _PATH_COST_SCALE)
 
         # Battery headroom *after* the sortie, linear. The original term squared
         # current depletion, which assumed drones live near the floor; they do
@@ -89,7 +100,7 @@ class UrgencyBidPolicy:
     def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
         if not ctx.reachable:
             return -np.inf, {"unreachable": 1.0}
-        path = -ctx.path_cost / _PATH_COST_SCALE
+        path = -arrival_cells(ctx) / _PATH_COST_SCALE
         urgency = self.weight * max(0.0, ctx.task.info_value - self.threshold)
         # A drone whose inspections keep being outvoted bids lower, so verified
         # drones take the work (ADR 0012). Exactly 0 while trust is pinned at 1.
@@ -114,5 +125,5 @@ class NearestTaskBidPolicy:
     def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
         if not ctx.reachable:
             return -np.inf, {"unreachable": 1.0}
-        value = -ctx.path_cost / _PATH_COST_SCALE
+        value = -arrival_cells(ctx) / _PATH_COST_SCALE
         return float(value), {"path_cost": float(value)}

@@ -133,6 +133,21 @@ def is_wait(drone: Drone, index: int) -> bool:
     return drone.path[index] == previous
 
 
+def remaining_flight(drone: Drone) -> float:
+    """Cells of level flight left on the current route.
+
+    What a bundle bid queues behind (ADR 0017 §2). Horizontal only and blind to
+    reservation hovers, so slightly early with altitude or reservations on;
+    bundles are evaluated flat.
+    """
+    x, y = drone.pos[0], drone.pos[1]
+    total = 0.0
+    for c in drone.path[drone.path_index:]:
+        total += math.hypot(c[0] - x, c[1] - y)
+        x, y = c[0], c[1]
+    return total
+
+
 def previous_waypoint(drone: Drone) -> Cell | None:
     """The waypoint before the current one: what `is_wait` compares against."""
     i = drone.path_index

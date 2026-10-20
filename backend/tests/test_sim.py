@@ -53,7 +53,7 @@ def test_different_seeds_diverge() -> None:
 def test_no_drone_holds_two_tasks() -> None:
     sim = run(1500)
     for drone in sim.state.drones.values():
-        assert len(drone.bundle) <= 1  # bundle seam stays size<=1 until Step 6
+        assert len(drone.bundle) <= 1  # greedy never bundles; see test_bundles.py
 
 
 def test_no_task_is_assigned_to_two_drones() -> None:

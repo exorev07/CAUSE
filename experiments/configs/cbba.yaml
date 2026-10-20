@@ -1,0 +1,36 @@
+# CBBA task bundles (ADR 0017 §8): does planning past the current task beat
+# greedy's on-release choice, where, and what does committing further cost?
+#
+#   python experiments/run_experiment.py --config experiments/configs/cbba.yaml --jobs 8
+#   python experiments/analyze.py --runs data/runs/cbba --baseline nearest
+#   python experiments/analyze.py --runs data/runs/cbba --baseline urgency+preempt
+#
+# The gate (Finding 39) put the one-swap ceiling C at 10.7% in nominal and
+# energy_scarce, 10.1% in anomaly_scarce and ~2% in anomaly. Comms off, trust
+# off, 10 drones, bundle_max 3. Greedy arms are re-run here so every comparison
+# is inside one directory; they must equal baselines_v4/ / commitment_v2/.
+#
+# Pre-registered (ADR 0017 §8, 2026-10-20, before any campaign run; seed 1 of
+# four cells was seen during the build smoke test, disclosed in the finding),
+# paired by (policy, seed) against the greedy arm of the same world:
+#   H1  nominal, `nearest+cbba`: mean latency down >= 5% (0.5 x C), p < 0.05,
+#       one-sided paired Wilcoxon
+#   H2  anomaly, `+cbba` for both policies: latency change < 3% either way
+#   H3  every `+cbba` cell: completion within 1 point, groundings not up;
+#       anomaly and anomaly_scarce: weighted anomaly response not worse by > 5%
+#   H4  anomaly_scarce, `urgency+preempt+cbba_firm` vs `urgency+preempt+cbba`:
+#       weighted anomaly response worse, p < 0.05
+# Reported: realised gain vs C, distance, energy, recharges, bundle appends and
+# promotions, tails released by preemption, and the L sweep (cbba_sweep.yaml).
+
+name: cbba
+policies:
+  - nearest
+  - nearest+cbba
+  - nearest+cbba_firm
+  - urgency+preempt
+  - urgency+preempt+cbba
+  - urgency+preempt+cbba_firm
+scenarios: [nominal, energy_scarce, anomaly_scarce, anomaly]
+seeds: 20
+ticks: 4000

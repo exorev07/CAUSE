@@ -115,6 +115,11 @@ class BidContext:
     # the safety floor used to admit it. Lets a policy price post-sortie
     # headroom instead of the drone's current charge alone.
     sortie_energy: float = 0.0
+    # Committed work ahead of this leg, in cells of level flight (ticks x
+    # speed): the rest of the current task and any earlier bundle tasks (ADR
+    # 0017 §2). Zero for a free drone, so `path_cost + lead_cells` is the
+    # arrival time in cells and every non-bundle bid is unchanged.
+    lead_cells: float = 0.0
 
 
 @runtime_checkable

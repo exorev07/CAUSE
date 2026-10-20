@@ -54,7 +54,7 @@ conflict resolution are deliberately classical.
 | `bidding/arbitrary.py` | `ArbitraryBidPolicy` — the no-coordination floor (#0). ADR 0007. |
 | `bidding/idle.py` | `IdleContext`, `IdlePolicy`, `HOLD`/`ANTICIPATE` — **the second RL seam** (idle behaviour). ADR 0009. |
 | `bidding/safety.py` | `SafetyFloor` — hard, non-overridable no-bid and no-reposition predicates. |
-| `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. `resolve_optimal` (Hungarian, needs scipy) is a reference selected by `auction.resolver`, not the system under study (Finding 34). |
+| `bidding/auction.py` | `GreedyAuction` — single-round sealed-bid with greedy dedup. `resolve_optimal` (Hungarian, needs scipy) is a reference selected by `auction.resolver`, not the system under study (Finding 34). `resolve_bundles` (resolvers `cbba`, `cbba_firm`) builds task bundles, CBBA's converged allocation as sequential greedy (ADR 0017, Finding 40). Bundle bids still go through `Simulation._price` (floor → planner → policy), priced on arrival time via `BidContext.lead_cells`. Off by default; refuses comms. |
 | `drone.py` | State machine, battery model, movement along a path. |
 | `staging.py` | Executes idle options: where an anticipating drone waits. |
 | `bidding/commitment.py` | `CommitmentPolicy` — reserve and preemption settings, **the third RL seam** (claim #1). ADR 0011. |
@@ -186,7 +186,6 @@ first.
 
 | Stub | Where | Lands in |
 |---|---|---|
-| Bundles of size ≤ 1 | `Drone.bundle` | Step 6 |
 | Weather is a scripted series | `weather.py` | stays scripted — see ADR 0006 |
 
 ## Conventions

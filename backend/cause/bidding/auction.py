@@ -1,10 +1,9 @@
 """Single-round sealed-bid auction with greedy conflict resolution.
 
-Named `GreedyAuction`, not CBBA, on purpose: real CBBA needs bundle construction
-and a consensus phase, which arrive in Step 6 as `CBBAAuction` behind this same
-interface. Nothing here should imply CBBA already exists. See ADR 0001.
-
-This is also baseline #2's auction mechanism, so it ships permanently.
+Greedy is the auction under study (ADR 0001) and baseline #2's mechanism, so it
+ships permanently. Two alternatives sit beside it, both off by default:
+`resolve_optimal` (Hungarian, a reference, Finding 34) and `resolve_bundles`
+(CBBA's converged allocation, ADR 0017).
 
 The ordering inside `collect_bids` is the architecturally important part:
 
@@ -140,3 +139,71 @@ RESOLVERS: dict[str, Callable[[Iterable[Bid]], list[Award]]] = {
     "greedy": resolve,
     "optimal": resolve_optimal,
 }
+
+# Resolvers that build bundles (ADR 0017). Not in RESOLVERS: they need to re-price
+# a drone after each award, so they take callbacks into the simulation, not a bid
+# list. "cbba" rebuilds unstarted tails every tick; "cbba_firm" holds them.
+BUNDLE_RESOLVERS = frozenset({"cbba", "cbba_firm"})
+
+
+def _key(bid: Bid) -> tuple[float, str, str]:
+    """The ranking `_rank` sorts by: best value first, ties on (task_id, drone_id)."""
+    return (-bid.value, bid.task_id, bid.drone_id)
+
+
+def resolve_bundles(
+    drones: list[str],
+    held: dict[str, int],
+    tasks: list[str],
+    price: Callable[[str, str], Bid | None],
+    extend: Callable[[Bid], None],
+    bundle_max: int,
+) -> list[Award]:
+    """Sequential greedy over bundles: CBBA's converged allocation (ADR 0017 §1).
+
+    Each round, the single best append over every drone wins; that drone's end
+    state moves to the task (`extend`) and only its own bids are re-priced
+    (`price`, which runs floor -> planner -> policy in the simulation). Repeats
+    until no feasible append is left or every bundle holds `bundle_max` tasks.
+
+    With bid scores that never rise as a bundle grows (diminishing marginal
+    gain, ADR 0017 §2) and every drone sharing one view, this is the solution
+    CBBA's consensus converges to (Choi, Brunet & How 2009), so the message
+    rounds are not simulated. With `bundle_max` 1 and only free drones it
+    awards exactly what `resolve` does, in the same order.
+
+    Awards come out in award order: a drone's awards are its bundle, in order.
+    """
+    pool = list(tasks)
+    candidates: dict[str, dict[str, Bid]] = {}
+    for d in drones:
+        if held[d] >= bundle_max:
+            continue
+        bids = (price(d, t) for t in pool)
+        candidates[d] = {b.task_id: b for b in bids if b is not None and b.feasible}
+    runner_up = _runners_up(_rank(b for c in candidates.values() for b in c.values()))
+
+    size = dict(held)
+    taken: set[str] = set()
+    awards: list[Award] = []
+    while True:
+        best: Bid | None = None
+        for bids in candidates.values():
+            for b in bids.values():
+                if best is None or _key(b) < _key(best):
+                    best = b
+        if best is None:
+            return awards
+        awards.append(_award(best, runner_up))
+        taken.add(best.task_id)
+        for bids in candidates.values():
+            bids.pop(best.task_id, None)
+        size[best.drone_id] += 1
+        extend(best)
+        if size[best.drone_id] >= bundle_max:
+            del candidates[best.drone_id]
+            continue
+        rebid = (price(best.drone_id, t) for t in pool if t not in taken)
+        candidates[best.drone_id] = {
+            b.task_id: b for b in rebid if b is not None and b.feasible
+        }

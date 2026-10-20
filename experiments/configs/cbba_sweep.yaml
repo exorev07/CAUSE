@@ -1,0 +1,16 @@
+# Bundle length sweep (ADR 0017 §8): replanned bundles of 2 and 5 in nominal,
+# the world with the largest gate ceiling. L = 3 is `nominal` in cbba.yaml.
+# Reported, not tested.
+#
+#   python experiments/run_experiment.py --config experiments/configs/cbba_sweep.yaml --jobs 8
+
+name: cbba_sweep
+policies: [nearest+cbba]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  nominal_L2: {base: nominal, overrides: {auction.bundle_max: 2}}
+  nominal_L5: {base: nominal, overrides: {auction.bundle_max: 5}}
+
+scenarios: [nominal_L2, nominal_L5]

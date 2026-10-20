@@ -17,8 +17,10 @@ Run headless:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -113,9 +115,28 @@ COMMITMENT_POLICIES: dict[str, type] = {
 DRAIN_WINDOW_TICKS = 100
 
 
+@dataclass
+class _BundleEnd:
+    """Where one drone's bundle ends, for pricing the next append (ADR 0017 §1).
+
+    `floor_obs` is the drone now (what the floor judges); `obs` is the drone
+    projected to `cell` (what the policy sees). Equal for a free drone.
+    """
+
+    cell: Cell
+    lead_ticks: float
+    energy: float
+    size: int
+    floor_obs: Observation
+    obs: Observation
+    topping_up: bool
+
+
 # "greedy" is the default and never written in a spec, so a bare name keeps
 # meaning exactly what it meant in every earlier campaign.
-NON_DEFAULT_RESOLVERS = frozenset(auction.RESOLVERS) - {"greedy"}
+NON_DEFAULT_RESOLVERS = (
+    frozenset(auction.RESOLVERS) | auction.BUNDLE_RESOLVERS
+) - {"greedy"}
 
 
 def split_policy_spec(spec: str) -> tuple[str, str, str]:
@@ -304,10 +325,21 @@ class Simulation:
         self.commitment: Commitment = NO_COMMITMENT
         self.metrics = metrics or MetricsLogger()
         resolver = self.config.auction.resolver
-        if resolver not in auction.RESOLVERS:
+        # Bundles (ADR 0017). Per-round resolution stays greedy's; the bundle
+        # rounds go through _bundle_round instead of self.resolve.
+        self.bundling = resolver in auction.BUNDLE_RESOLVERS
+        self.firm_tails = resolver == "cbba_firm"
+        if resolver not in auction.RESOLVERS and not self.bundling:
             # Same reasoning as trust.sensing below: a typo must not run greedy.
             raise ValueError(f"unknown auction.resolver {resolver!r}")
-        self.resolve = auction.RESOLVERS[resolver]
+        if self.bundling and self.config.comms.enabled:
+            # A tail held out of ground contact needs the ledger of ADR 0013 4-5
+            # extended to whole bundles. Not built: ADR 0017 is evaluated with
+            # comms off, so refuse rather than run something half-defined.
+            raise ValueError("bundle resolvers do not support comms (ADR 0017)")
+        if self.config.auction.bundle_max < 1:
+            raise ValueError("auction.bundle_max must be at least 1")
+        self.resolve = auction.RESOLVERS.get(resolver, auction.resolve)
 
         # Trust's own streams (ADR 0012). Who inspects what depends on the policy,
         # so sensing draws must never touch self.rng. Creating a generator draws
@@ -721,15 +753,23 @@ class Simulation:
     def _step_auction(self) -> list[Award]:
         """Collect bids and award tasks.
 
-        The ordering inside the inner loop is the architectural claim:
+        The ordering inside `_price` is the architectural claim:
         floor -> planner -> policy. A* is skipped for floor-rejected candidates,
         which is both correct and the fast path.
         """
         leave_charger = self.config.drones.min_battery_to_leave_charger
+        if self.bundling and not self.firm_tails:
+            # A replanned tail is a plan, not a promise (ADR 0017 §5): every
+            # unstarted tail goes back in the pool and the bundles are rebuilt.
+            for drone in self.state.drones.values():
+                self._release_tail(drone)
         all_awards: list[Award] = []
         # One auction per comms component (ADR 0013); exactly one with comms off.
         for candidates, open_tasks in self._auction_groups():
-            awards = self._auction_round(candidates, open_tasks, leave_charger)
+            if self.bundling:
+                awards = self._bundle_round(candidates, open_tasks, leave_charger)
+            else:
+                awards = self._auction_round(candidates, open_tasks, leave_charger)
             all_awards.extend(awards)
 
         self._awards_last_tick = all_awards
@@ -772,6 +812,72 @@ class Simulation:
             return topo.members(drone.id), None
         return topo.components[idx], len(self._comp_open.get(idx, ()))
 
+    def _price(
+        self,
+        drone: Drone,
+        task: Task,
+        floor_obs: Observation,
+        obs: Observation,
+        start: Cell,
+        topping_up: bool,
+        lead_ticks: float = 0.0,
+        committed: float = 0.0,
+    ) -> Bid | None:
+        """One candidate bid, or None: floor -> planner -> policy, in that order.
+
+        `floor_obs` is the drone as it is now, which the floor judges; `obs` is
+        what the policy sees, which for a bundle bid is the drone projected to
+        the end of its bundle (ADR 0017 §2). `start`, `lead_ticks` and
+        `committed` (battery) describe that end. For a free drone they are its
+        cell and zero, `obs is floor_obs`, and this is the greedy bid exactly.
+        """
+        if drone.id in task.exclude_drones:
+            return None  # a cross-check needs an independent inspector
+        # Charging discipline: a drone still topping up bids on urgent work
+        # only. Operational, not a policy choice, so it sits here with the
+        # floor rather than behind any seam (Finding 19).
+        if topping_up and not self._is_urgent(task):
+            return None
+        view = task_view(task)
+
+        # THE FLOOR, FIRST. The policy is never asked about a bid this rejects,
+        # so it cannot learn to override it.
+        if not self.safety.check(floor_obs, view).allowed:
+            return None
+
+        path = self.planner.plan(start, task.cell)
+        if path is None:
+            return None
+
+        # Second half of the floor, once the route is priced. Still before the
+        # policy, so the ordering guarantee is unchanged. Bids and the floor read
+        # the physical cost: layer preferences shape the route, never what it is
+        # judged to cost (ADR 0016 §3). A bundle must be affordable whole: the
+        # work already committed plus this leg (ADR 0017 §3).
+        energy = self.safety.sortie_energy(path.flight_cost, task.inspection_duration)
+        if not self.safety.check_sortie(drone.battery, committed + energy).allowed:
+            return None
+
+        ctx = BidContext(
+            observation=obs,
+            task=view,
+            path_cost=path.flight_cost,
+            path_length=len(path.cells),
+            reachable=True,
+            sortie_energy=energy,
+            lead_cells=lead_ticks * self.config.drones.speed,
+        )
+        value, components = self.policy.score(ctx)
+        if not np.isfinite(value):
+            return None
+        return Bid(
+            drone_id=drone.id,
+            task_id=task.id,
+            value=value,
+            components=components,
+            path_cost=path.flight_cost,
+        )
+
     def _auction_round(
         self, candidates: list[Drone], open_tasks: list[Task], leave_charger: float
     ) -> list[Award]:
@@ -785,53 +891,9 @@ class Simulation:
             if drone.in_service_until is not None:
                 continue  # withdrawn for servicing (ADR 0012)
             for task in open_tasks:
-                if drone.id in task.exclude_drones:
-                    continue  # a cross-check needs an independent inspector
-                # Charging discipline: a drone still topping up bids on urgent
-                # work only. Operational, not a policy choice, so it sits here
-                # with the floor rather than behind any seam (Finding 19).
-                if topping_up and not self._is_urgent(task):
-                    continue
-                view = task_view(task)
-
-                # THE FLOOR, FIRST. The policy is never asked about a bid this
-                # rejects, so it cannot learn to override it.
-                verdict = self.safety.check(obs, view)
-                if not verdict.allowed:
-                    continue
-
-                path = self.planner.plan(drone.cell, task.cell)
-                if path is None:
-                    continue
-
-                # Second half of the floor, once the route is priced. Still
-                # before the policy, so the ordering guarantee is unchanged.
-                # Bids and the floor read the physical cost: layer preferences
-                # shape the route, never what it is judged to cost (ADR 0016 §3).
-                energy = self.safety.sortie_energy(path.flight_cost, task.inspection_duration)
-                if not self.safety.check_sortie(drone.battery, energy).allowed:
-                    continue
-
-                ctx = BidContext(
-                    observation=obs,
-                    task=view,
-                    path_cost=path.flight_cost,
-                    path_length=len(path.cells),
-                    reachable=True,
-                    sortie_energy=energy,
-                )
-                value, components = self.policy.score(ctx)
-                if not np.isfinite(value):
-                    continue
-                bids.append(
-                    Bid(
-                        drone_id=drone.id,
-                        task_id=task.id,
-                        value=value,
-                        components=components,
-                        path_cost=path.flight_cost,
-                    )
-                )
+                bid = self._price(drone, task, obs, obs, drone.cell, topping_up)
+                if bid is not None:
+                    bids.append(bid)
 
         awards = self.resolve(bids)
         for award in awards:
@@ -844,6 +906,192 @@ class Simulation:
             bidders = {b.drone_id for b in bids}
             self.state.comms_tx["request"] += cost * (len(bidders) + len(awards))
         return awards
+
+    def _bundle_round(
+        self, free: list[Drone], open_tasks: list[Task], leave_charger: float
+    ) -> list[Award]:
+        """CBBA's converged allocation over free and busy drones (ADR 0017 §1, §4).
+
+        Free drones start where they are; busy ones start where their committed
+        work ends. Awards to a free drone's first task go through `_assign`
+        (reserve, route, claim), exactly as greedy's do; every later award is an
+        append behind work the drone already holds.
+        """
+        if not open_tasks:
+            return []
+        bundle_max = self.config.auction.bundle_max
+        ends: dict[str, _BundleEnd] = {}
+        for drone in free:
+            if drone.in_service_until is not None:
+                continue  # withdrawn for servicing (ADR 0012)
+            obs = build_observation(self.state, drone, self.grid.revision)
+            topping_up = drone.state == DroneState.CHARGING and drone.battery < leave_charger
+            ends[drone.id] = _BundleEnd(drone.cell, 0.0, 0.0, 0, obs, obs, topping_up)
+        for drone in self.state.drones.values():
+            if drone.id in ends or not self._may_extend(drone, bundle_max):
+                continue
+            end = self._bundle_end(drone)
+            if end is not None:
+                ends[drone.id] = end
+        if not ends:
+            return []
+
+        tasks = {t.id: t for t in open_tasks}
+        drones = self.state.drones
+
+        def price(drone_id: str, task_id: str) -> Bid | None:
+            e = ends[drone_id]
+            return self._price(
+                drones[drone_id], tasks[task_id], e.floor_obs, e.obs, e.cell,
+                e.topping_up, e.lead_ticks, e.energy,
+            )
+
+        def extend(bid: Bid) -> None:
+            task = tasks[bid.task_id]
+            self._extend_end(ends[bid.drone_id], drones[bid.drone_id], task, bid.path_cost)
+
+        awards = auction.resolve_bundles(
+            list(ends), {d: e.size for d, e in ends.items()}, list(tasks),
+            price, extend, bundle_max,
+        )
+        refused: set[str] = set()
+        for award in awards:
+            drone = drones[award.drone_id]
+            if drone.id in refused:
+                continue  # its first task did not take; later ones were priced from it
+            if drone.current_task_id is None:
+                self._assign(award)
+                if drone.current_task_id != award.task_id:
+                    refused.add(drone.id)
+                continue
+            self._append(drone, tasks[award.task_id], award)
+        return awards
+
+    def _may_extend(self, drone: Drone, bundle_max: int) -> bool:
+        """Whether a busy drone can take more work behind what it holds (ADR 0017 §4)."""
+        return (
+            drone.state in (DroneState.MOVING, DroneState.INSPECTING)
+            and drone.current_task_id is not None
+            and drone.in_service_until is None
+            and len(drone.bundle) < bundle_max
+        )
+
+    def _bundle_end(self, drone: Drone) -> _BundleEnd | None:
+        """Where, when and on how much battery a busy drone's committed work ends."""
+        head = self.state.tasks.get(drone.current_task_id or "")
+        if head is None:
+            return None
+        if drone.state == DroneState.MOVING:
+            fly, inspect = drone_mod.remaining_flight(drone), head.inspection_duration
+        else:
+            fly, inspect = 0.0, drone.inspect_ticks_left
+        obs = build_observation(self.state, drone, self.grid.revision)
+        end = _BundleEnd(
+            head.cell,
+            fly / self.config.drones.speed + inspect,
+            self.safety.sortie_energy(fly, inspect),
+            0,
+            obs,
+            obs,
+            False,
+        )
+        for task_id in drone.bundle:
+            if task_id == head.id:
+                end.size += 1
+                continue
+            task = self.state.tasks.get(task_id)  # a firm tail, already held
+            path = self.planner.plan(end.cell, task.cell) if task is not None else None
+            if task is None or path is None:
+                return None  # cannot say where it ends, so it does not bid
+            self._extend_end(end, drone, task, path.flight_cost)
+        self._project(end, drone)
+        return end
+
+    def _extend_end(self, end: _BundleEnd, drone: Drone, task: Task, leg: float) -> None:
+        """Move a bundle's end past one more task: fly the leg, then inspect."""
+        end.cell = task.cell
+        end.lead_ticks += leg / self.config.drones.speed + task.inspection_duration
+        end.energy += self.safety.sortie_energy(leg, task.inspection_duration)
+        end.size += 1
+        self._project(end, drone)
+
+    def _project(self, end: _BundleEnd, drone: Drone) -> None:
+        """What the policy sees for a bid from this end: the drone as it will be there."""
+        end.obs = dataclasses.replace(
+            end.floor_obs,
+            self_pos=(float(end.cell[0]), float(end.cell[1]), end.cell[2]),
+            self_battery=drone.battery - end.energy,
+            self_bundle_size=end.size,
+        )
+
+    def _append(self, drone: Drone, task: Task, award: Award) -> None:
+        """Put a task behind the drone's current work (ADR 0017 §5).
+
+        Held as ASSIGNED, so no one else bids on it and the dashboard shows it
+        taken. `assigned_tick` waits for the drone to start towards it, so wait
+        time still means "until a drone set off", as it does under greedy.
+        """
+        task.status = TaskStatus.ASSIGNED
+        task.assigned_drone_id = drone.id
+        task.assigned_tick = None
+        task.claim_value = award.value
+        drone.bundle.append(task.id)
+        self.state.bundle_appends += 1
+
+    def _release_tail(self, drone: Drone, start: int = 1) -> None:
+        """Reopen the drone's bundle from position `start` on, and drop it."""
+        for task_id in drone.bundle[start:]:
+            task = self.state.tasks.get(task_id)
+            if (
+                task is not None
+                and task.status == TaskStatus.ASSIGNED
+                and task.assigned_drone_id == drone.id
+            ):
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                task.assigned_tick = None
+        del drone.bundle[start:]
+
+    def _soft_tail_holder(self, task: Task) -> Drone | None:
+        """The drone holding this task in a replanned tail, or None.
+
+        A replanned tail is a plan (ADR 0017 §5), so preemption may still take
+        an urgent task from one. A firm tail is a promise and may not.
+        """
+        if not self.bundling or self.firm_tails or task.status != TaskStatus.ASSIGNED:
+            return None
+        holder = self.state.drones.get(task.assigned_drone_id or "")
+        if holder is None or holder.current_task_id == task.id or task.id not in holder.bundle:
+            return None
+        return holder
+
+    def _promote(self, drone: Drone, tail: list[str]) -> None:
+        """Start the next bundle task now, with no auction between (ADR 0017 §5)."""
+        for i, task_id in enumerate(tail):
+            task = self.state.tasks.get(task_id)
+            if (
+                task is None
+                or task.status != TaskStatus.ASSIGNED
+                or task.assigned_drone_id != drone.id
+            ):
+                continue
+            path = self._fly_route(drone, task.cell)
+            if path is None:
+                task.status = TaskStatus.OPEN
+                task.assigned_drone_id = None
+                continue
+            task.assigned_tick = self.state.tick
+            drone.claim_value = task.claim_value
+            drone.claim_tick = self.state.tick
+            drone.claim_distance = drone.distance_travelled
+            drone.current_task_id = task.id
+            drone.bundle = [task.id, *tail[i + 1:]]
+            drone.state = DroneState.MOVING
+            drone.grid_rev_seen = self.grid.revision
+            drone_mod.assign_path(drone, path.cells)
+            self._reserve_now(drone)
+            self.state.bundle_promotions += 1
+            return
 
     def _assign(self, award: Award) -> None:
         drone = self.state.drones[award.drone_id]
@@ -945,7 +1193,9 @@ class Simulation:
             return
         min_severity = self.config.commitment.preempt_min_severity
         for task in list(self.state.tasks.values()):
-            if task.status != TaskStatus.OPEN and not any(
+            # Held in a replanned bundle tail: nobody has set off for it yet.
+            holder = self._soft_tail_holder(task)
+            if holder is None and task.status != TaskStatus.OPEN and not any(
                 task.id in known for known in self._comp_open.values()
             ):
                 continue  # nobody believes it open (with comms off: not OPEN)
@@ -962,7 +1212,7 @@ class Simulation:
             for drone in self.state.drones.values():
                 if drone.state != DroneState.MOVING or drone.current_task_id is None:
                     continue
-                if not self._knows_open(drone, task):
+                if holder is None and not self._knows_open(drone, task):
                     continue  # it cannot be pulled for a task it never heard of
                 current = self.state.tasks.get(drone.current_task_id)
                 if current is None or self._is_urgent(current):
@@ -977,6 +1227,10 @@ class Simulation:
                     best, best_cost = drone, path.flight_cost
             if best is None:
                 continue
+            if holder is not None:
+                # Out of the holder's tail, with everything after it: those were
+                # priced from this task's end.
+                self._release_tail(holder, holder.bundle.index(task.id))
             self._abandon(best, f"preempted for urgent {task.id}")
             # An urgent claim outranks any routine bid if a conflict comes to light.
             self._assign(Award(task_id=task.id, drone_id=best.id, value=math.inf,
@@ -1025,6 +1279,10 @@ class Simulation:
         sync (ADR 0013). A grounded drone's crash beacon (`beacon`) reaches
         ground regardless; otherwise its claim would block the task forever.
         """
+        if task_id is not None and task_id == drone.current_task_id:
+            # Giving up the current task gives up the bundle behind it: every
+            # later task was priced from this one's end (ADR 0017 §5).
+            self._release_tail(drone)
         if task_id is None:
             return
         task = self.state.tasks.get(task_id)
@@ -1420,9 +1678,11 @@ class Simulation:
     def _complete_inspection(self, drone: Drone) -> None:
         task = self.state.tasks.get(drone.current_task_id) if drone.current_task_id else None
         if task is None:
+            self._release_tail(drone)
             drone_mod.clear_task(drone)
             drone.state = DroneState.IDLE
             return
+        tail = drone.bundle[1:]  # empty unless bundles are on (ADR 0017)
 
         asset = self.state.assets.get(task.asset_id)
         report = self._sense(drone, task) if asset is not None else None
@@ -1452,6 +1712,8 @@ class Simulation:
                 ),
             )
         )
+        if tail:
+            self._promote(drone, tail)
 
     def _apply_report(
         self,

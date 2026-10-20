@@ -38,4 +38,6 @@ same interface.
 - Greedy assignment is not globally optimal. That is acceptable and worth stating
   in the paper — it is the realistic decentralized-market behaviour being studied.
 - The name `GreedyAuction` is deliberate. Nothing in the codebase may imply CBBA
-  exists before Step 6.
+  exists before Step 6. *Later (2026-10-20, ADR 0017):* CBBA bundles landed as
+  `auction.resolve_bundles` (resolvers `cbba`, `cbba_firm`), off by default.
+  Greedy stays the default auction.

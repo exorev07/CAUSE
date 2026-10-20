@@ -424,6 +424,8 @@ class MetricsLogger:
                 else None
             ),
             "preemptions": state.preemptions,
+            "bundle_appends": state.bundle_appends,
+            "bundle_promotions": state.bundle_promotions,
             **trust_summary(state),
             "total_reposition_distance": round(
                 sum(d.reposition_distance for d in state.drones.values()), 4
