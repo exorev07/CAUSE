@@ -270,3 +270,63 @@ def test_vertical_edges_exist_only_in_multilayer_grids() -> None:
     neighbors = [n[0] for n in stacked.neighbors((5, 5, 1))]
     assert (5, 5, 0) in neighbors
     assert (5, 5, 2) in neighbors
+
+
+# -- escaping a zone that appeared on top of the drone (ADR 0018 §3) ---------
+
+
+def zone(zid: str, x0: int, y0: int, x1: int, y1: int, layers=(0,)) -> NoFlyZone:
+    cells = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    return NoFlyZone(id=zid, polygon_cells=cells, blocked_layers=list(layers))
+
+
+def test_a_drone_deep_inside_a_zone_takes_the_shortest_way_out() -> None:
+    """Without the escape, a drone two cells deep has no legal first move at all."""
+    grid = make_grid()
+    grid.add_no_fly_zone(zone("z", 5, 5, 14, 14))
+    path = PathPlanner(grid).plan((7, 10, 0), (0, 10, 0))
+    assert path is not None
+    inside = [c for c in path.cells if grid.is_blocked(c)]
+    assert inside == [(6, 10, 0), (5, 10, 0)]  # straight out the near side
+    assert all(not grid.is_blocked(c) for c in path.cells[len(inside):])
+    # Energy is the distance flown, not the escape penalty in the search cost.
+    assert math.isclose(path.flight_cost, 7.0)
+    assert path.cost > path.flight_cost
+
+
+def test_an_escape_never_crosses_a_zone_the_drone_is_not_in() -> None:
+    grid = make_grid()
+    grid.add_no_fly_zone(zone("in", 5, 5, 14, 14))
+    grid.add_no_fly_zone(zone("other", 0, 0, 19, 4))  # a band below, touching
+    cells = grid.escape_cells((10, 6, 0))
+    assert (10, 6, 0) in cells
+    assert not any(c[1] <= 4 for c in cells)
+    path = PathPlanner(grid).plan((10, 6, 0), (10, 19, 0))
+    assert path is not None
+    assert all(c[1] > 4 for c in path.cells)
+
+
+def test_outside_a_zone_nothing_changes() -> None:
+    grid = make_grid()
+    grid.add_no_fly_zone(zone("z", 5, 5, 14, 14))
+    assert grid.escape_cells((2, 2, 0)) == frozenset()
+    path = PathPlanner(grid).plan((2, 10, 0), (17, 10, 0))
+    assert path is not None
+    assert not any(grid.is_blocked(c) for c in path.cells)
+    assert path.flight is None  # a flat world's plain route, exactly as before
+
+
+def test_a_goal_inside_the_zone_stays_unreachable() -> None:
+    grid = make_grid()
+    grid.add_no_fly_zone(zone("z", 5, 5, 14, 14))
+    assert PathPlanner(grid).plan((7, 10, 0), (12, 10, 0)) is None
+
+
+def test_the_timed_search_escapes_too_and_charges_distance() -> None:
+    grid = make_grid()
+    grid.add_no_fly_zone(zone("z", 5, 5, 14, 14))
+    planner = PathPlanner(grid, ReservationTable())
+    path = timed(planner, (7, 10, 0), (0, 10, 0))
+    assert path is not None
+    assert path.cells[:2] == [(6, 10, 0), (5, 10, 0)]
+    assert math.isclose(path.flight_cost, 7.0)

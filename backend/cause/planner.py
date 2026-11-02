@@ -22,6 +22,11 @@ from .types import Cell
 Node = tuple[Cell, int | None]
 Neighbors = Callable[[Cell], list[tuple[Cell, float]]]
 
+# Search-cost multiplier on a no-fly cell crossed to get out of a zone that
+# appeared on top of the drone (ADR 0018 §3). High enough that the way out is
+# always the shortest one; the energy charged is the physical distance.
+ESCAPE_FACTOR = 10.0
+
 
 def occupancy(t0: float, t1: float) -> range:
     """Tick slots [k, k + 1) that the time interval [t0, t1] overlaps.
@@ -146,14 +151,52 @@ class PathPlanner:
     def invalidate_cache(self) -> None:
         self._cache.clear()
 
+    def _escape(self, start: Cell) -> Neighbors | None:
+        """`grid.neighbors` plus a way out, for a search that starts inside a zone.
+
+        The cells of the zones the drone is caught in become passable at
+        ESCAPE_FACTOR times their cost, so the route takes the shortest way out
+        and never cuts back through (ADR 0018 §3). None when `start` is not in a
+        zone, which leaves every other search exactly as it was.
+        """
+        grid = self.grid
+        cells = grid.escape_cells(start)
+        if not cells:
+            return None
+        base = grid.neighbors
+        vertical = grid.vertical
+
+        def escaping(cell: Cell) -> list[tuple[Cell, float]]:
+            out = base(cell)
+            if cell != start and cell not in cells:
+                return out
+            x, y, layer = cell
+            extra: list[tuple[Cell, float]] = []
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nxt = (x + dx, y + dy, layer)
+                    if (dx or dy) and nxt in cells:
+                        length = DIAGONAL if dx and dy else 1.0
+                        extra.append((nxt, length * ESCAPE_FACTOR))
+            if grid.layers > 1:
+                for dl, cost in ((-1, vertical.down_cells), (1, vertical.up_cells)):
+                    nxt = (x, y, layer + dl)
+                    if nxt in cells:
+                        extra.append((nxt, cost * ESCAPE_FACTOR))
+            return out + extra if extra else out
+
+        return escaping
+
     def _neighbors_for(self, start: Cell, goal: Cell) -> Neighbors:
         """`grid.neighbors`, minus layer changes near a level-approach goal.
 
         Not applied when the drone already starts inside the approach zone off
         the goal's layer (a replan right next to the asset): it could not get
         down at all, and a route that exists beats a level one.
+
+        A search that starts inside a no-fly zone also gets a way out (`_escape`).
         """
-        neighbors = self.grid.neighbors
+        neighbors = self._escape(start) or self.grid.neighbors
         if goal not in self.level_goals:
             return neighbors
         gx, gy, _ = goal
@@ -257,7 +300,9 @@ class PathPlanner:
             start_key: (0.0, start_time, 0, None)
         }
         g_score: dict[Node, float] = {start_key: 0.0}
-        flat = grid.layers == 1
+        # Escaping a zone, a step's cost is not its length (ESCAPE_FACTOR), so take
+        # the length from geometry as the layered branch does.
+        flat = grid.layers == 1 and not grid.is_blocked(start)
         per_layer = grid.layer_heuristic
         neighbors = self._neighbors_for(start, goal)
         open_heap: list[tuple[float, int, Node]] = [
@@ -357,6 +402,7 @@ class PathPlanner:
         if grid.is_blocked(goal):
             return None
 
+        escaping = grid.is_blocked(start)
         open_heap: list[tuple[float, int, Cell]] = [(octile_distance(start, goal), 0, start)]
         came_from: dict[Cell, Cell] = {}
         g_score: dict[Cell, float] = {start: 0.0}
@@ -378,7 +424,8 @@ class PathPlanner:
                 continue
             if current == goal:
                 path = self._reconstruct(came_from, current, g_score[current])
-                if grid.layers > 1:
+                # An escape's cost carries ESCAPE_FACTOR; energy must not.
+                if grid.layers > 1 or escaping:
                     path = Path(path.cells, path.cost, grid.flight_cost(start, path.cells))
                 return path
 

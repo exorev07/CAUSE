@@ -191,6 +191,40 @@ class Grid:
         self.revision += 1
         return True
 
+    def escape_cells(self, cell: Cell) -> frozenset[Cell]:
+        """Cells a drone caught inside no-fly zones at `cell` may cross to get out.
+
+        A zone can appear on top of a drone, and A* expands only free cells, so
+        one more than a cell deep would have no legal first move at all, not
+        even home (ADR 0018 §3). The way out is through the zones it is inside,
+        never through a static obstacle or a zone it is not inside. Empty when
+        `cell` is not in a zone, which is the only case that costs nothing.
+        """
+        if not self.in_bounds(cell):
+            return frozenset()
+        x, y, layer = cell
+        if not self._nfz_mask[layer, y, x]:
+            return frozenset()
+        inside, others = [], []
+        for zone in self.no_fly_zones.values():
+            if layer in zone.blocked_layers and (x, y) in zone.polygon_cells:
+                inside.append(zone)
+            else:
+                others.append(zone)
+        cells = {
+            (zx, zy, zl)
+            for zone in inside
+            for zl in zone.blocked_layers
+            if 0 <= zl < self.layers
+            for zx, zy in zone.polygon_cells
+            if 0 <= zx < self.width and 0 <= zy < self.height and not self.blocked[zl, zy, zx]
+        }
+        for zone in others:
+            for zl in zone.blocked_layers:
+                for zx, zy in zone.polygon_cells:
+                    cells.discard((zx, zy, zl))
+        return frozenset(cells)
+
     def _apply_zone(self, zone: NoFlyZone, value: bool) -> None:
         for layer in zone.blocked_layers:
             if not 0 <= layer < self.layers:
