@@ -188,7 +188,8 @@ Thresholds are to be confirmed by Ekansh **before** the campaign runs:
   without bundles reduces to §4's merge rule.
 - **A network simulator** (per-hop latency, queues, packet loss). A tick is too
   coarse for this to change anything, and it would make runs slow.
-- **Per-drone stale grids** (no-fly edits reaching drones late). No campaign
+- **Per-drone stale grids** (no-fly edits reaching drones late; revisited in ADR
+  0018, whose gate found it harmless at every quoted range, Finding 41). No campaign
   edits zones, and per-drone planner state would be costly. The planner keeps
   using the true grid. This is a disclosed optimism and future work.
 - **Fine-resolution pull requests.** See §8. This waits on two-tier grid knowledge.
