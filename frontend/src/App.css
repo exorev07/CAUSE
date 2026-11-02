@@ -454,6 +454,23 @@ input[type='range'] {
   background: #141d30;
 }
 
+/* Edit controls stay quiet until the row is pointed at, so the list still reads
+   as a list. Visible on keyboard focus too. */
+.task-actions {
+  display: flex;
+  gap: 3px;
+  opacity: 0.35;
+}
+.task-row:hover .task-actions,
+.task-actions:focus-within {
+  opacity: 1;
+}
+.task-actions select,
+.task-actions button {
+  font-size: 10px;
+  padding: 1px 4px;
+}
+
 .event-dot {
   width: 6px;
   height: 6px;
@@ -631,6 +648,18 @@ input[type='range'] {
 }
 .leaflet-tooltip::before {
   border-top-color: var(--border);
+}
+
+/* The order number inside a bundle stop: no box, just the digit on the ring. */
+.leaflet-tooltip.bundle-label {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #e9d5ff;
+  font: 700 9px/1 ui-monospace, Consolas, monospace;
+}
+.leaflet-tooltip.bundle-label::before {
+  display: none;
 }
 
 .leaflet-control-zoom a {

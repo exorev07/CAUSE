@@ -380,7 +380,9 @@ class MetricsLogger:
 
     def summarise(self, state: SimState, config: SimConfig, policy_name: str) -> dict[str, Any]:
         """Headline numbers for one run -- the unit `analyze.py` aggregates."""
-        tasks = list(state.tasks.values())
+        # A manager-cancelled task is neither done nor missed. Experiments never
+        # cancel, so every recorded summary is unchanged.
+        tasks = [t for t in state.tasks.values() if t.status != TaskStatus.CANCELLED]
         done = [t for t in tasks if t.status == TaskStatus.DONE]
         latencies = [
             t.completed_tick - t.created_tick

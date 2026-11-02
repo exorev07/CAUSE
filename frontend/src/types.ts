@@ -21,7 +21,8 @@ export type DroneStateName =
 /** An alert stands until servicing clears it (ADR 0012). */
 export type MaintenanceStateName = 'ok' | 'alerted' | 'in_service';
 
-export type TaskStatusName = 'open' | 'assigned' | 'in_progress' | 'done' | 'failed';
+export type TaskStatusName =
+  | 'open' | 'assigned' | 'in_progress' | 'done' | 'failed' | 'cancelled';
 
 export type Severity = 'info' | 'warning' | 'critical';
 
@@ -104,6 +105,9 @@ export interface DroneFrame {
   eta_ticks: number | null;
   flight_time_s: number;
   tasks_completed: number;
+  /** Grid [x, y] cells it holds a reservation on, halo included (ADR 0014).
+   *  Empty unless reservations are on. Cells, like `obstacles`. */
+  reserved_cells: [number, number][];
 }
 
 export interface AssetFrame {
@@ -160,6 +164,12 @@ export interface MetricsFrame {
 }
 
 /** A dashboard shock and its recovery so far (definitions as experiments/recovery.py). */
+/** One recent loss of separation (ADR 0014): where two drones came too close. */
+export interface SeparationFrame {
+  tick: number;
+  pos: LatLon;
+}
+
 export interface ShockFrame {
   tick: number;
   commitment: CommitmentName;
@@ -194,6 +204,8 @@ export interface StateFrame {
   events: EventFrame[];
   commitment: string;
   shocks: ShockFrame[];
+  /** Separation events from the last few hundred ticks, oldest first. */
+  separations: SeparationFrame[];
   /** World commands recorded so far: what "save run" would hold. */
   recorded_commands: number;
   /** Present while a loaded recording is still playing back. */
@@ -244,6 +256,8 @@ export type CommandAction =
   | 'inject_stress'
   | 'inject_anomalies'
   | 'set_commitment'
+  | 'cancel_task'
+  | 'set_task_priority'
   | 'reset';
 
 export interface Command {

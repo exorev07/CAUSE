@@ -150,6 +150,12 @@ function DroneRow({
             task <strong>{drone.task_id ?? '—'}</strong>
             {drone.eta_ticks !== null && ` · eta ${drone.eta_ticks}t`}
           </div>
+          {drone.bundle.length > 1 && (
+            // Queued after the current task (ADR 0017); numbered the same on the map.
+            <div>
+              then <strong>{drone.bundle.slice(1).join(' → ')}</strong>
+            </div>
+          )}
           <div>
             trust {drone.trust.toFixed(2)} · flight {drone.flight_time_s.toFixed(0)}s
           </div>

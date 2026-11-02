@@ -42,6 +42,7 @@ class TaskStatus(StrEnum):
     IN_PROGRESS = "in_progress"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"  # by the manager; never in an experiment
 
 
 class AssetType(StrEnum):
@@ -65,6 +66,7 @@ class EventKind(StrEnum):
     STRESS_INJECTED = "stress_injected"
     ANOMALY_DETECTED = "anomaly_detected"
     MAINTENANCE_ALERT = "maintenance_alert"  # Step 8 (trust)
+    TASK_CANCELLED = "task_cancelled"
 
 
 # "verify": a second (or tie-breaking third) inspection for a cross-check (ADR 0012).
@@ -365,6 +367,10 @@ class SimState:
     # the priority *level* has to survive until generation runs next tick.
     # Consumed and cleared when the task is created.
     pending_priority: dict[str, int] = field(default_factory=dict)
+    # asset_id -> tick until which a manager cancel holds off new tasks on it.
+    # Without it a cancelled task comes straight back next tick whenever the
+    # asset's info value is still above the threshold. A manager flag overrides.
+    snoozed_until: dict[str, int] = field(default_factory=dict)
 
     anomalies: list[AnomalyRecord] = field(default_factory=list)
 

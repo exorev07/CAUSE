@@ -798,7 +798,12 @@ class Simulation:
                 ]
             else:
                 known = self._comp_open.get(idx, set())
-                open_tasks = [t for t in self.state.tasks.values() if t.id in known]
+                # A manager cancel is treated as heard fleet-wide at once: it is
+                # a dashboard command, never part of an experiment (cancel_task).
+                open_tasks = [
+                    t for t in self.state.tasks.values()
+                    if t.id in known and t.status != TaskStatus.CANCELLED
+                ]
             groups.append((bidders, open_tasks))
         return groups
 
@@ -1437,9 +1442,92 @@ class Simulation:
             recharges_recent=len(self._recharge_ticks),
         )
 
+    # -- manager task edits (dashboard only) ---------------------------------
+
+    def cancellable(self, task_id: str) -> str | None:
+        """Why this task cannot be cancelled now, or None if it can.
+
+        A verification task is part of a trust cross-check (ADR 0012), so
+        cancelling it would leave the check half done. A task held out of ground
+        contact cannot be recalled: the drone would never hear of it.
+        """
+        task = self.state.tasks.get(task_id)
+        if task is None:
+            return "not_found"
+        if task.status not in (TaskStatus.OPEN, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS):
+            return "not_live"
+        if task.origin == "verify":
+            return "verification_task"
+        holder = task.assigned_drone_id
+        topo = self.topology
+        if holder is not None and topo is not None and not topo.ground_knows(holder):
+            return "holder_out_of_contact"
+        return None
+
+    def cancel_task(self, task_id: str) -> bool:
+        """The manager drops a live task: its holder lets go and the asset is snoozed.
+
+        Snoozed, because otherwise the asset's info value would make a new task
+        next tick and the cancel would undo itself. Re-checked here because the
+        command lands at the next tick boundary, after the ack.
+        """
+        if self.cancellable(task_id) is not None:
+            return False
+        task = self.state.tasks[task_id]
+        for drone in self.state.drones.values():
+            if drone.current_task_id == task_id:
+                self._abandon(drone, "cancelled by manager")
+            elif task_id in drone.bundle:
+                drone.bundle.remove(task_id)
+        task.status = TaskStatus.CANCELLED
+        task.assigned_drone_id = None
+        task.assigned_tick = None
+        self.state.snoozed_until[task.asset_id] = (
+            self.state.tick + self.config.tasks.cancel_snooze_ticks
+        )
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.TASK_CANCELLED,
+                text=f"{task_id} cancelled by manager; {task.asset_id} snoozed "
+                f"{self.config.tasks.cancel_snooze_ticks} ticks",
+            )
+        )
+        return True
+
+    def set_task_priority(self, task_id: str, priority: int) -> bool:
+        """The manager re-prioritises a live task.
+
+        Region select cannot do this: its priority waits in `pending_priority`
+        for the *next* task on the asset, and a live task blocks that. Like a
+        region flag, the priority also enters as information (an uncertainty
+        injection on the asset), so it is the same kind of signal.
+        """
+        task = self.state.tasks.get(task_id)
+        if task is None or task.status not in (
+            TaskStatus.OPEN, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS
+        ):
+            return False
+        task.priority = max(1, min(5, priority))
+        asset = self.state.assets.get(task.asset_id)
+        if asset is not None:
+            assets_mod.inject_information(
+                asset, self.config.tasks.priority_injection[task.priority - 1]
+            )
+        self.state.event_log.append(
+            Event(
+                tick=self.state.tick,
+                kind=EventKind.MANAGER_PRIORITY,
+                text=f"{task_id} set to priority {task.priority}",
+                severity="warning" if task.priority >= 4 else "info",
+            )
+        )
+        return True
+
     # -- reservations (ADR 0014) --------------------------------------------
 
-    def _reserving(self) -> bool:
+    def reserving(self) -> bool:
+        """Whether routes are reserved: on, with a window to reserve in (ADR 0014)."""
         cfg = self.config.reservations
         return cfg.enabled and cfg.window_ticks > 0
 
@@ -1458,7 +1546,7 @@ class Simulation:
         to save.
         """
         plain = self.planner.plan(drone.cell, goal)
-        if plain is None or not self._reserving():
+        if plain is None or not self.reserving():
             return plain
         cfg = self.config.reservations
         timed = self.planner.plan_timed(
@@ -1554,7 +1642,7 @@ class Simulation:
 
     def _reserve_now(self, drone: Drone) -> None:
         """Publish a drone's claims at once, so drones planning later this tick see them."""
-        if not self._reserving():
+        if not self.reserving():
             return
         now = self.state.tick - 1
         self._publish(drone, now, now + self.config.reservations.window_ticks)
@@ -1570,7 +1658,7 @@ class Simulation:
         around them. That makes priority first come, first served: whoever held
         a slot first keeps it. Off, this does nothing at all.
         """
-        if not self._reserving():
+        if not self.reserving():
             return
         table = self.reservations
         now = self.state.tick - 1

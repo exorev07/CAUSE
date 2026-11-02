@@ -23,8 +23,14 @@ interface Props {
   drone: DroneFrame;
   selected: boolean;
   dimmed: boolean;
+  /** 0 in a flat world, where there is no altitude to show. */
+  layerSpacingM: number;
   onSelect: () => void;
 }
+
+// `speed` on the wire is cruise speed, not ground speed, so it is shown only
+// while the drone is actually flying somewhere.
+const IN_TRANSIT = new Set(['moving', 'returning']);
 
 function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIcon {
   const fill = STATE_COLORS[drone.state];
@@ -94,7 +100,7 @@ function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIc
   });
 }
 
-export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
+export function DroneMarker({ drone, selected, dimmed, layerSpacingM, onSelect }: Props) {
   // Rebuild only when something visible changes -- a new DivIcon on every frame
   // for every drone is a lot of DOM churn at 3 Hz.
   const icon = useMemo(
@@ -113,6 +119,20 @@ export function DroneMarker({ drone, selected, dimmed, onSelect }: Props) {
       <Tooltip direction="top" offset={[0, -14]}>
         <strong>{drone.id}</strong> · {drone.state}
         <br />
+        {layerSpacingM > 0 && (
+          // L0 flies one spacing above ground, as in the fleet panel.
+          <>
+            alt {((drone.alt + 1) * layerSpacingM).toFixed(0)} m
+            {drone.alt !== drone.layer && ' (changing)'}
+            <br />
+          </>
+        )}
+        {IN_TRANSIT.has(drone.state) && (
+          <>
+            {drone.speed.toFixed(1)} c/t · heading {drone.heading.toFixed(0)}&deg;
+            <br />
+          </>
+        )}
         battery {drone.battery.toFixed(1)}%
         <br />
         {!drone.in_contact && (

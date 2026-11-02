@@ -338,6 +338,10 @@ class ReservationTable:
                 if not holders:
                     del bucket[cell]
 
+    def cells_of(self, drone_id: str) -> set[Cell]:
+        """Every cell this drone holds a slot on, halo included. For the dashboard."""
+        return {cell for cell, _ in self._by_drone.get(drone_id, ())}
+
     def expire_before(self, time: int) -> None:
         for slot in [k for k in self._slots if k < time]:
             for cell, holders in self._slots.pop(slot).items():

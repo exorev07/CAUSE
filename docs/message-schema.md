@@ -22,7 +22,10 @@ and its ack, so clients must route on `type` and never assume arrival order. Thi
 is the single most likely thing to get wrong when writing a new client.
 
 **Coordinates.** Everything on the wire is `[lat, lon]`. The backend owns the
-cell↔lat/lon transform; the client never converts.
+cell↔lat/lon transform; the client never converts. Two exceptions are sent as grid
+`[x, y]` cells because they are bulk cell sets: `init.obstacles` and
+`drones[].reserved_cells`. The client draws them with `origin` and `cell_size_deg`
+from `init`, cell edges only, never a position.
 
 ---
 
@@ -49,10 +52,13 @@ Measured at **~8.7 KB**. Contains only what changes:
 - `drones` — position, state, battery, trust, `maintenance` (`ok` / `alerted` /
   `in_service`; an alert stands until servicing clears it), `in_contact` (ground
   hears it this tick, directly or by relay; always true with comms off), `layer` and
-  continuous `alt` (in layers; between two while climbing), heading, task,
-  `path_rev`, `path`, ETA
+  continuous `alt` (in layers; between two while climbing), cruise `speed` and
+  heading, task, `bundle` (current task first, then the CBBA queue, ADR 0017),
+  `path_rev`, `path`, ETA, `reserved_cells` (grid cells it holds a reservation on,
+  halo included; empty unless reservations are on, ADR 0014)
 - `assets` — **mutable fields only**: `uncertainty`, `info_value`, `last_inspected_tick`
-- `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound
+- `tasks` — live tasks only (`open`/`assigned`/`in_progress`); completed ones would grow without bound.
+  Statuses also include `done`, `failed` and `cancelled` (manager, `cancel_task`)
 - `no_fly_zones` — current zones as lat/lon polygons
 - `awards` — present only on ticks where the auction cleared; includes `components` and the runner-up
 - `metrics` — the live strip; same numbers the CSV logger writes
@@ -61,6 +67,8 @@ Measured at **~8.7 KB**. Contains only what changes:
 - `shocks` — the last 6 `inject_anomalies` shocks: tick, commitment at the time,
   assets answered so far, mean response, and clearance once all are answered
   (definitions as `experiments/recovery.py`)
+- `separations` — losses of separation in the last 300 ticks, at most 30: tick and
+  position (the midpoint of the closest approach), oldest first
 
 ### Path caching
 
@@ -87,6 +95,8 @@ stays reproducible from `(seed, command log)`.
 | `inject_stress` | optional `bounds` (omit for the whole map), `priority` |
 | `inject_anomalies` | optional `bounds` (omit for the `shock_region` quadrant), `magnitude` 0.1–1.0 (default 0.65) |
 | `set_commitment` | `policy`: `none` or `preempt`; applies at the next tick, not the next decision |
+| `cancel_task` | `task_id`; the holder drops it and the asset gets no new task for `tasks.cancel_snooze_ticks` (300) unless the manager flags it again. Refused for verification tasks and tasks held out of contact |
+| `set_task_priority` | `task_id`, `priority` 1–5; sets a **live** task's priority and injects the same uncertainty a region flag would |
 | `reset` | optional `seed`; rebuilds the world and re-sends `init` to every client; keeps the server preset and the commitment policy |
 
 `select_region` and `inject_stress` are the **same mechanism**: both raise asset
@@ -117,7 +127,9 @@ issued in between still resolves. Ids come from a monotonic counter, not
 ```
 
 Error codes: `invalid_command`, `invalid_payload`, `unknown_action`, `not_found`,
-`empty_region`, `empty_polygon`, `replaying`. A rejected command never terminates
+`empty_region`, `empty_polygon`, `replaying`, and for task edits `not_live`,
+`verification_task`, `holder_out_of_contact`. `message` is shown to the manager
+as-is, so it is written as a sentence. A rejected command never terminates
 the session.
 
 ## Record / replay — HTTP
@@ -138,7 +150,8 @@ commitment policy) and the commands it receives, so a run is saved as exactly th
   policy or non-world action is a 400; a malformed body is a 422.
 
 Only **world** commands are recorded (`select_region`, `add_no_fly_zone`,
-`remove_no_fly_zone`, `inject_stress`, `inject_anomalies`, `set_commitment`).
+`remove_no_fly_zone`, `inject_stress`, `inject_anomalies`, `set_commitment`,
+`cancel_task`, `set_task_priority`).
 Pause, speed and step change when ticks happen, never what happens in them. `tick`
 is the tick the command was issued at, and it applies at the next tick boundary,
 the same as live. While a replay plays, world commands are refused with

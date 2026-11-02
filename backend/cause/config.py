@@ -112,6 +112,9 @@ class TaskConfig:
     # is the failure mode Initial-Plan.md calls out.
     priority_injection: tuple[float, ...] = (0.15, 0.30, 0.50, 0.70, 0.95)
 
+    # How long a manager cancel keeps new tasks off the asset. Dashboard only.
+    cancel_snooze_ticks: int = 300
+
 
 @dataclass(frozen=True)
 class BidWeights:

@@ -19,6 +19,11 @@ export default function App() {
   const [selectedDrone, setSelectedDrone] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>('none');
   const [priority, setPriority] = useState(3);
+  // null: every layer, whatever the world has. Kept as null rather than a number
+  // so a reset into a world with different layers cannot leave a stale ceiling.
+  const [zoneCeiling, setZoneCeiling] = useState<number | null>(null);
+  const layers = init?.config.grid.layers ?? 1;
+  const ceiling = zoneCeiling === null ? layers - 1 : Math.min(zoneCeiling, layers - 1);
   const [speed, setSpeed] = useState(1);
   const [showTrails, setShowTrails] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
@@ -34,7 +39,10 @@ export default function App() {
             bounds.ne,
             [bounds.ne[0], bounds.sw[1]],
           ],
-          // No blocked_layers: the zone blocks every altitude layer (ADR 0016).
+          // Omitted, the zone blocks every altitude layer (ADR 0016 §6).
+          ...(ceiling < layers - 1 && {
+            blocked_layers: Array.from({ length: ceiling + 1 }, (_, l) => l),
+          }),
           label: 'manager zone',
         });
       } else {
@@ -42,7 +50,7 @@ export default function App() {
       }
       setDrawMode('none');
     },
-    [drawMode, priority, send],
+    [drawMode, priority, send, ceiling, layers],
   );
 
   const handleReset = useCallback(() => {
@@ -71,6 +79,8 @@ export default function App() {
         state={state} status={status} send={send}
         drawMode={drawMode} setDrawMode={setDrawMode}
         priority={priority} setPriority={setPriority}
+        layers={layers} zoneCeiling={ceiling}
+        setZoneCeiling={(l) => setZoneCeiling(l === layers - 1 ? null : l)}
         speed={speed} setSpeed={setSpeed}
         showTrails={showTrails} setShowTrails={setShowTrails}
         showPaths={showPaths} setShowPaths={setShowPaths}
@@ -117,7 +127,7 @@ export default function App() {
                 trustAlertThreshold={init.config.trust_alert_threshold}
                 layerSpacingM={init.config.grid.layer_spacing_m}
               />
-              <TaskPanel state={state} />
+              <TaskPanel state={state} send={send} />
             </>
           )}
         </aside>

@@ -50,8 +50,10 @@ cd frontend && npm install && npm run dev                        # :5173
 
 Set `CAUSE_PRESET` before starting the backend for a demo world: `demo` turns on
 trust and background anomalies (maintenance badge, shock demo); `demo_comms` adds
-range-limited comms (range circles, out-of-contact drones greyed). Unset, it runs
-the nominal config every experiment starts from.
+range-limited comms (range circles, out-of-contact drones greyed); `demo_bundles`
+uses CBBA task bundles (the selected drone's queue on the map); `demo_altitude`
+flies three layers with reservations (altitude readout, zone ceilings, reserved
+cells). Unset, it runs the nominal config every experiment starts from.
 
 **An experiment campaign** (see `docs/experiments.md`):
 

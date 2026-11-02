@@ -14,6 +14,11 @@ interface Props {
   setDrawMode: (m: DrawMode) => void;
   priority: number;
   setPriority: (p: number) => void;
+  /** Altitude layers in the world; the zone-ceiling picker shows only above 1. */
+  layers: number;
+  /** Highest layer a new no-fly zone blocks; layers - 1 means every layer. */
+  zoneCeiling: number;
+  setZoneCeiling: (l: number) => void;
   speed: number;
   setSpeed: (s: number) => void;
   showTrails: boolean;
@@ -113,7 +118,7 @@ function RunControls({ state }: { state: StateFrame | null }) {
 
 export function ControlBar({
   state, status, send, drawMode, setDrawMode, priority, setPriority,
-  speed, setSpeed, showTrails, setShowTrails, showPaths, setShowPaths,
+  layers, zoneCeiling, setZoneCeiling, speed, setSpeed, showTrails, setShowTrails, showPaths, setShowPaths,
   showObstacles, setShowObstacles, onReset,
 }: Props) {
   const paused = state?.paused ?? false;
@@ -179,6 +184,22 @@ export function ControlBar({
         >
           draw no-fly
         </button>
+        {layers > 1 && (
+          // A restriction with a ceiling: cruise layers above it fly over the zone
+          // (ADR 0016 §6). Every layer is the default, as a zone is a volume.
+          <select
+            title="highest altitude layer the next no-fly zone blocks"
+            value={zoneCeiling}
+            disabled={locked}
+            onChange={(e) => setZoneCeiling(Number(e.target.value))}
+          >
+            {Array.from({ length: layers }, (_, l) => (
+              <option key={l} value={l}>
+                {l === layers - 1 ? 'all layers' : l === 0 ? 'L0 only' : `L0–L${l}`}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       <div className="group">

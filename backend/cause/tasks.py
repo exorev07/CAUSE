@@ -86,6 +86,13 @@ def generate_tasks(state: SimState, config: TaskConfig) -> list[Task]:
         priority = state.pending_priority.pop(asset.id, 0)
         if priority == 0 and info_value(asset) < config.generation_threshold:
             continue
+        # A manager cancel holds off autonomous tasks for a while; a manager flag
+        # is newer intent and overrides it. Empty in every experiment.
+        if state.snoozed_until:
+            if priority > 0:
+                state.snoozed_until.pop(asset.id, None)
+            elif state.snoozed_until.get(asset.id, -1) > state.tick:
+                continue
 
         created.append(
             create_task(

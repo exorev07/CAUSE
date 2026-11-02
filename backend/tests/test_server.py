@@ -350,6 +350,70 @@ def test_unknown_commitment_is_rejected() -> None:
     assert not ack.ok and ack.error.code == "invalid_payload"
 
 
+def test_bundle_overlay_sees_what_the_drone_has_queued() -> None:
+    """`demo_bundles` must actually queue work, or the overlay never shows."""
+    sim = make_simulation(seed=4, preset="demo_bundles")
+    assert sim.bundling and not sim.config.comms.enabled
+    queued = False
+    for _ in range(600):
+        sim.tick()
+        frame = commands.build_state_frame(sim)
+        assert {d.id: d.bundle for d in frame.drones} == {
+            d.id: list(d.bundle) for d in sim.state.drones.values()
+        }
+        queued = queued or any(len(d.bundle) > 1 for d in frame.drones)
+    assert queued, "no drone ever queued a second task; the overlay would never show"
+
+
+def test_a_zone_with_a_ceiling_blocks_only_the_layers_below_it() -> None:
+    """The dashboard's zone ceiling sends `blocked_layers`; cruise flies over it."""
+    sim = make_simulation(seed=4, preset="demo_altitude")
+    assert commands.build_init_frame(sim).config.grid.layers == 3
+    polygon = [[21.196, 81.286], [21.196, 81.289], [21.199, 81.289], [21.199, 81.286]]
+    ack = commands.handle(
+        sim,
+        {"type": "cmd", "cmd_id": "c", "action": "add_no_fly_zone",
+         "payload": {"polygon": polygon, "blocked_layers": [0, 1]}},
+    )
+    assert ack.ok
+    sim.tick()  # zones are queued and land at the next tick boundary
+    (zone,) = sim.grid.no_fly_zones.values()
+    # A cell with no building on it: a static obstacle blocks every layer anyway.
+    x, y = next((x, y) for x, y in zone.polygon_cells if not sim.grid.blocked[:, y, x].any())
+    assert sim.grid.is_blocked((x, y, 0)) and sim.grid.is_blocked((x, y, 1))
+    assert sim.grid.is_free((x, y, 2))
+    (frame_zone,) = commands.build_state_frame(sim).no_fly_zones
+    assert frame_zone.blocked_layers == [0, 1]
+
+
+def test_reserved_cells_are_what_the_table_holds() -> None:
+    sim = make_simulation(seed=4, preset="demo_altitude")
+    seen = False
+    for _ in range(200):
+        sim.tick()
+        for d in commands.build_state_frame(sim).drones:
+            held = {(c[0], c[1]) for c in sim.reservations.cells_of(d.id)}
+            assert set(d.reserved_cells) == held
+            seen = seen or bool(held)
+    assert seen
+    # Off, nothing is sent at all.
+    flat = make_simulation(seed=4, preset="demo")
+    flat.run(50)
+    assert all(not d.reserved_cells for d in commands.build_state_frame(flat).drones)
+
+
+def test_recent_separation_events_reach_the_frame() -> None:
+    """Without reservations the nominal fleet loses separation regularly (Finding 32)."""
+    sim = make_simulation(seed=4)
+    sim.run(1500)
+    assert sim.state.separation_events > 0
+    frame = commands.build_state_frame(sim)
+    recent = [t for t, _, _ in sim.separation.recent
+              if sim.state.tick - t <= commands.SEPARATION_SHOWN_TICKS]
+    assert [s.tick for s in frame.separations] == recent
+    assert len(frame.separations) <= 30
+
+
 def test_demo_preset_turns_trust_on_and_a_typo_fails() -> None:
     sim = make_simulation(seed=4, preset="demo")
     assert commands.build_init_frame(sim).config.trust_enabled
@@ -547,3 +611,99 @@ def test_summary_endpoint_is_serialisable(client) -> None:
     body = client.get("/api/summary").json()
     assert "completion_rate" in body
     assert body["policy"] == "fixed"
+
+
+# -- manager task edits -------------------------------------------------------
+
+
+def held_task(sim: Simulation, hub: Hub | None = None) -> Any:
+    """Some task a drone is flying to, after running until there is one.
+
+    With a hub, ticks go through `Hub.advance()` like every server tick.
+    """
+    for _ in range(400):
+        if hub is not None:
+            hub.advance()
+        else:
+            sim.tick()
+        for t in sim.state.tasks.values():
+            if t.status.value == "assigned" and t.origin == "auto":
+                return t
+    raise AssertionError("no task was ever assigned")
+
+
+def test_cancel_releases_the_holder_and_snoozes_the_asset() -> None:
+    sim = make_simulation(seed=4)
+    task = held_task(sim)
+    holder = sim.state.drones[task.assigned_drone_id]
+    assert commands.handle(sim, {"type": "cmd", "cmd_id": "c", "action": "cancel_task",
+                                 "payload": {"task_id": task.id}}).ok
+    sim.tick()
+    assert task.status.value == "cancelled" and task.assigned_drone_id is None
+    assert holder.current_task_id != task.id and task.id not in holder.bundle
+
+    def live_on_asset() -> list:
+        return [t for t in sim.state.tasks.values()
+                if t.asset_id == task.asset_id and t.status.value in ("open", "assigned")]
+
+    sim.run(sim.config.tasks.cancel_snooze_ticks - 5)
+    assert not live_on_asset(), "a cancelled task must not come straight back"
+    # A manager flag is newer intent than the cancel, so it overrides the snooze.
+    cell = sim.state.assets[task.asset_id].cell
+    bounds = {"sw": sim.grid.cell_to_latlon(cell), "ne": sim.grid.cell_to_latlon(cell)}
+    assert commands.handle(sim, {"type": "cmd", "cmd_id": "r", "action": "select_region",
+                                 "payload": {"bounds": bounds, "priority": 3}}).ok
+    sim.run(2)
+    assert live_on_asset()
+    # Cancelled work is neither done nor missed.
+    frame = commands.build_state_frame(sim)
+    total = sum(1 for t in sim.state.tasks.values() if t.status.value != "cancelled")
+    done = sum(1 for t in sim.state.tasks.values() if t.status.value == "done")
+    assert frame.metrics.completion_rate == round(done / total, 4)
+
+
+def test_set_task_priority_applies_to_the_live_task() -> None:
+    sim = make_simulation(seed=4)
+    task = held_task(sim)
+    asset = sim.state.assets[task.asset_id]
+    before = asset.uncertainty
+    assert commands.handle(sim, {"type": "cmd", "cmd_id": "p", "action": "set_task_priority",
+                                 "payload": {"task_id": task.id, "priority": 5}}).ok
+    sim.tick()
+    assert task.priority == 5
+    assert asset.uncertainty > before
+
+
+def test_task_edits_are_refused_when_they_cannot_apply() -> None:
+    sim = make_simulation(seed=4)
+    sim.run(300)
+    ack = commands.handle(sim, {"type": "cmd", "cmd_id": "x", "action": "cancel_task",
+                                "payload": {"task_id": "task-99999"}})
+    assert not ack.ok and ack.error.code == "not_found"
+    done = next(t for t in sim.state.tasks.values() if t.status.value == "done")
+    ack = commands.handle(sim, {"type": "cmd", "cmd_id": "y", "action": "cancel_task",
+                                "payload": {"task_id": done.id}})
+    assert not ack.ok and ack.error.code == "not_live"
+    assert "cannot cancel" in ack.error.message
+    ack = commands.handle(sim, {"type": "cmd", "cmd_id": "z", "action": "set_task_priority",
+                                "payload": {"task_id": done.id, "priority": 2}})
+    assert not ack.ok and ack.error.code == "not_live"
+
+
+def test_task_edits_replay_exactly() -> None:
+    """Both are world commands: a replay that dropped them would drift silently."""
+    live = Hub(preset="nominal")
+    first = held_task(live.sim, live)
+    assert hub_cmd(live, "cancel_task", {"task_id": first.id}).ok
+    run_hub(live, 60)
+    second = held_task(live.sim, live)
+    assert hub_cmd(live, "set_task_priority", {"task_id": second.id, "priority": 4}).ok
+    run_hub(live, 120)
+    recording = Recording.model_validate(json.loads(live.snapshot().model_dump_json()))
+    assert [c.action for c in recording.commands] == ["cancel_task", "set_task_priority"]
+
+    replayer = Hub(preset="nominal")
+    replayer.start_replay(recording)
+    while replayer.sim.state.tick < recording.end_tick:
+        replayer.advance()
+    assert fingerprint(replayer) == fingerprint(live)

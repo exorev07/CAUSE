@@ -73,6 +73,31 @@ export function SimMap({
     [origin[0] + height * cell_size_deg, origin[1] + width * cell_size_deg],
   ];
 
+  // Where the selected drone's bundle goes, in order. A task that has already
+  // left the frame (done, or released) is skipped rather than drawn stale.
+  const bundleStops = useMemo(() => {
+    const drone = state?.drones.find((d) => d.id === selectedDrone);
+    if (!drone || drone.bundle.length < 2) return [];
+    const byId = new Map((state?.tasks ?? []).map((t) => [t.id, t]));
+    return drone.bundle.flatMap((id) => {
+      const task = byId.get(id);
+      return task ? [{ id, pos: task.pos }] : [];
+    });
+  }, [state?.drones, state?.tasks, selectedDrone]);
+
+  // The selected drone's reserved cells (ADR 0014), as cell rectangles. Only
+  // the selected one: ten drones' halos would cover the map like the trails would.
+  const reservedRects = useMemo(() => {
+    const drone = state?.drones.find((d) => d.id === selectedDrone);
+    if (!drone) return [];
+    return drone.reserved_cells.map(
+      ([x, y]): [LatLon, LatLon] => [
+        [origin[0] + y * cell_size_deg, origin[1] + x * cell_size_deg],
+        [origin[0] + (y + 1) * cell_size_deg, origin[1] + (x + 1) * cell_size_deg],
+      ],
+    );
+  }, [state?.drones, selectedDrone, origin, cell_size_deg]);
+
   const assetState = useMemo(() => {
     const map = new Map<string, AssetFrame>();
     for (const a of state?.assets ?? []) map.set(a.id, a);
@@ -174,6 +199,9 @@ export function SimMap({
         >
           <Tooltip sticky>
             no-fly: {zone.label || zone.id}
+            {init.config.grid.layers > 1 &&
+              zone.blocked_layers.length < init.config.grid.layers &&
+              ` · up to L${Math.max(...zone.blocked_layers)}`}
           </Tooltip>
         </Polygon>
       ))}
@@ -296,12 +324,77 @@ export function SimMap({
           );
         })}
 
+      {reservedRects.map((bounds, i) => (
+        <Rectangle
+          key={`res-${i}`}
+          bounds={bounds}
+          pathOptions={{
+            color: '#fde047',
+            weight: 0,
+            fillColor: '#fde047',
+            fillOpacity: 0.16,
+            interactive: false,
+          }}
+        />
+      ))}
+
+      {/* Recent losses of separation (ADR 0014), fading as they age. 300 ticks
+          is how long the server keeps them (SEPARATION_SHOWN_TICKS). */}
+      {state?.separations.map((s, i) => {
+        const age = state.tick - s.tick;
+        return (
+          <CircleMarker
+            key={`sep-${s.tick}-${i}`}
+            center={s.pos}
+            radius={5}
+            pathOptions={{
+              color: '#fb923c',
+              weight: 1.5,
+              fill: false,
+              opacity: Math.max(0.15, 1 - age / 300),
+            }}
+          >
+            <Tooltip>loss of separation · tick {s.tick}</Tooltip>
+          </CircleMarker>
+        );
+      })}
+
+      {/* The selected drone's CBBA queue (ADR 0017): its current task, then
+          each queued one in order. Off by default, so usually nothing here. */}
+      {bundleStops.length > 1 && (
+        <>
+          <Polyline
+            positions={bundleStops.map((s) => s.pos)}
+            pathOptions={{
+              color: '#c084fc',
+              weight: 2,
+              opacity: 0.85,
+              dashArray: '2 6',
+              interactive: false,
+            }}
+          />
+          {bundleStops.map((stop, i) => (
+            <CircleMarker
+              key={`bundle-${stop.id}`}
+              center={stop.pos}
+              radius={7}
+              pathOptions={{ color: '#c084fc', weight: 2, fillColor: '#0b1120', fillOpacity: 0.9 }}
+            >
+              <Tooltip direction="center" permanent className="bundle-label">
+                {i + 1}
+              </Tooltip>
+            </CircleMarker>
+          ))}
+        </>
+      )}
+
       {state?.drones.map((drone) => (
         <DroneMarker
           key={drone.id}
           drone={drone}
           selected={selectedDrone === drone.id}
           dimmed={selectedDrone !== null && selectedDrone !== drone.id}
+          layerSpacingM={init.config.grid.layer_spacing_m}
           onSelect={() => onSelectDrone(selectedDrone === drone.id ? null : drone.id)}
         />
       ))}

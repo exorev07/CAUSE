@@ -37,6 +37,7 @@ from .schema import (
     InitFrame,
     MetricsFrame,
     NoFlyZoneFrame,
+    SeparationFrame,
     ShockFrame,
     StateFrame,
     TaskFrame,
@@ -126,6 +127,7 @@ def build_state_frame(
     known = known_path_revs or {}
 
     topology = sim.topology
+    reserving = sim.reserving()
     drones: list[DroneFrame] = []
     for drone in state.drones.values():
         send_path = known.get(drone.id) != drone.path_rev
@@ -154,11 +156,17 @@ def build_state_frame(
                 eta_ticks=eta,
                 flight_time_s=round(drone.flight_time_s, 1),
                 tasks_completed=drone.tasks_completed,
+                reserved_cells=(
+                    sorted({(c[0], c[1]) for c in sim.reservations.cells_of(drone.id)})
+                    if reserving
+                    else []
+                ),
             )
         )
 
     row = tick_row(state, len(state.last_awards))
-    total_tasks = len(state.tasks)
+    # A manager-cancelled task is neither done nor missed.
+    total_tasks = sum(1 for t in state.tasks.values() if t.status != TaskStatus.CANCELLED)
     completion = row["tasks_done"] / total_tasks if total_tasks else 0.0
 
     # Only live tasks are sent. Completed ones accumulate without bound over a
@@ -240,11 +248,25 @@ def build_state_frame(
         ],
         commitment=sim.commitment_policy.name,
         shocks=[_shock_frame(s) for s in sim.shocks[-SHOCKS_SHOWN:]],
+        separations=[
+            SeparationFrame(tick=t, pos=grid.xy_to_latlon(x, y))
+            for t, x, y in sim.separation.recent
+            if state.tick - t <= SEPARATION_SHOWN_TICKS
+        ],
     )
 
 
 # Enough to compare a few shocks under different settings; older ones scroll off.
 SHOCKS_SHOWN = 6
+
+CANCEL_REFUSALS = {
+    "not_found": "no such task",
+    "not_live": "it is already finished",
+    "verification_task": "it is a trust cross-check",
+    "holder_out_of_contact": "its drone is out of contact",
+}
+# Long enough to notice a marker at 1x, short enough that old ones do not pile up.
+SEPARATION_SHOWN_TICKS = 300
 
 
 def _shock_frame(shock: ShockRecord) -> ShockFrame:
@@ -503,6 +525,49 @@ def _dispatch(sim: Simulation, cmd_id: str, action: str, payload: Any) -> Ack:
 
             sim.queue_command(apply)
             return Ack(cmd_id=cmd_id, ok=True, result={"policy": payload.policy})
+
+        case "cancel_task":
+            reason = sim.cancellable(payload.task_id)
+            if reason is not None:
+                # The dashboard shows `message` as-is, so it has to read as a sentence.
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(
+                        code=reason,
+                        message=f"cannot cancel {payload.task_id}: {CANCEL_REFUSALS[reason]}",
+                    ),
+                )
+
+            def apply(s: Simulation, task_id=payload.task_id) -> None:
+                s.cancel_task(task_id)
+
+            sim.queue_command(apply)
+            return Ack(cmd_id=cmd_id, ok=True, result={"task_id": payload.task_id})
+
+        case "set_task_priority":
+            task = sim.state.tasks.get(payload.task_id)
+            if task is None or task.status not in (
+                TaskStatus.OPEN, TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS
+            ):
+                return Ack(
+                    cmd_id=cmd_id,
+                    ok=False,
+                    error=AckError(
+                        code="not_live",
+                        message=f"cannot set {payload.task_id}: {CANCEL_REFUSALS['not_live']}",
+                    ),
+                )
+
+            def apply(s: Simulation, task_id=payload.task_id, p=payload.priority) -> None:
+                s.set_task_priority(task_id, p)
+
+            sim.queue_command(apply)
+            return Ack(
+                cmd_id=cmd_id,
+                ok=True,
+                result={"task_id": payload.task_id, "priority": payload.priority},
+            )
 
         case "reset":
             return Ack(

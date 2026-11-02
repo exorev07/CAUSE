@@ -15,6 +15,7 @@ a cell. Counted as events: a pair in conflict for 30 straight ticks is one.
 from __future__ import annotations
 
 import math
+from collections import deque
 from collections.abc import Callable
 
 from .types import Cell, Drone, DroneState, SimState
@@ -60,6 +61,9 @@ def is_airborne(drone: Drone, pads: list[Point]) -> bool:
     return True
 
 
+RECENT_KEPT = 30
+
+
 class SeparationTracker:
     """Counts separation events into SimState, at the threshold and at 0.5x / 2x."""
 
@@ -75,6 +79,9 @@ class SeparationTracker:
         # Cells between layers. 0 is a flat world: the exact 2D arithmetic of
         # ADR 0014, so every earlier count reproduces.
         self.spacing = spacing
+        # (tick, x, y) of the latest events at the threshold, for the dashboard's
+        # markers. Bounded, and never read by any metric.
+        self.recent: deque[tuple[int, float, float]] = deque(maxlen=RECENT_KEPT)
 
     def observe(
         self,
@@ -140,6 +147,7 @@ class SeparationTracker:
                     (a0[1] + (a1[1] - a0[1]) * t + b0[1] + (b1[1] - b0[1]) * t) / 2,
                 )
                 state.separation_where[self._where(mid)] += 1
+                self.recent.append((state.tick, mid[0], mid[1]))
                 if len(a0) == 3:
                     za = a0[2] + (a1[2] - a0[2]) * t  # type: ignore[misc]
                     zb = b0[2] + (b1[2] - b0[2]) * t  # type: ignore[misc]

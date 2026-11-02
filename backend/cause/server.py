@@ -9,6 +9,8 @@ Run:
 
 `CAUSE_PRESET=demo` starts the world the demo needs (trust and anomalies on);
 `CAUSE_PRESET=demo_comms` adds range-limited comms, for the comms overlay;
+`CAUSE_PRESET=demo_bundles` uses CBBA task bundles, for the bundle overlay;
+`CAUSE_PRESET=demo_altitude` flies three layers, for altitude and zone ceilings;
 unset, the server runs the nominal config every experiment starts from.
 """
 
@@ -28,7 +30,14 @@ from pydantic import ValidationError
 
 from . import commands
 from .bidding.fixed import FixedFormulaBidPolicy
-from .config import AnomalyConfig, CommsConfig, SimConfig, TrustConfig
+from .config import (
+    AnomalyConfig,
+    AuctionConfig,
+    CommsConfig,
+    ReservationConfig,
+    SimConfig,
+    TrustConfig,
+)
 from .metrics import MetricsLogger
 from .schema import (
     Ack,
@@ -76,10 +85,37 @@ def _demo_comms(config: SimConfig) -> SimConfig:
     return replace(_demo(config), comms=replace(CommsConfig(), enabled=True))
 
 
+def _demo_bundles(config: SimConfig) -> SimConfig:
+    """The demo world with replanned CBBA bundles (ADR 0017), for the bundle overlay.
+
+    Separate from `demo` for the same replay reason as `demo_comms`, and never
+    combined with it: the bundle resolvers refuse comms. The demo world has spare
+    capacity, which is where bundles form at all (Finding 40).
+    """
+    return replace(_demo(config), auction=replace(AuctionConfig(), resolver="cbba"))
+
+
+def _demo_altitude(config: SimConfig) -> SimConfig:
+    """The demo world in 2.5D (ADR 0016), as the campaign's `anomaly_alt` arm flies it.
+
+    Three layers with reservations on, so climbs, cruise layers and the
+    dashboard's zone-ceiling picker all have something to show. Not a measured
+    condition: altitude stays off by default (Finding 38).
+    """
+    demo = _demo(config)
+    return replace(
+        demo,
+        grid=replace(demo.grid, layers=3),
+        reservations=replace(ReservationConfig(), enabled=True),
+    )
+
+
 PRESETS: dict[str, Callable[[SimConfig], SimConfig]] = {
     "nominal": lambda config: config,
     "demo": _demo,
     "demo_comms": _demo_comms,
+    "demo_bundles": _demo_bundles,
+    "demo_altitude": _demo_altitude,
 }
 
 
@@ -112,6 +148,8 @@ WORLD_ACTIONS = frozenset(
         "inject_stress",
         "inject_anomalies",
         "set_commitment",
+        "cancel_task",
+        "set_task_priority",
     }
 )
 

@@ -113,6 +113,10 @@ class DroneFrame(BaseModel):
     eta_ticks: int | None = None
     flight_time_s: float = 0.0
     tasks_completed: int = 0
+    # Grid [x, y] cells this drone holds a reservation on, halo included (ADR
+    # 0014). Empty unless reservations are on. Cells, not lat/lon, like
+    # `obstacles`: ~50 per drone with the halo, every frame.
+    reserved_cells: list[tuple[int, int]] = Field(default_factory=list)
 
 
 class AssetFrame(BaseModel):
@@ -178,6 +182,13 @@ class EventFrame(BaseModel):
     severity: str
 
 
+class SeparationFrame(BaseModel):
+    """One recent loss of separation (ADR 0014): where two drones came too close."""
+
+    tick: int
+    pos: LatLon
+
+
 class ShockFrame(BaseModel):
     """One dashboard shock and how far the fleet has got answering it.
 
@@ -217,6 +228,8 @@ class StateFrame(BaseModel):
     # The commitment policy in force, so the toggle shows the server's truth.
     commitment: str = "none"
     shocks: list[ShockFrame] = Field(default_factory=list)
+    # Separation events from the last SEPARATION_SHOWN_TICKS ticks, oldest first.
+    separations: list[SeparationFrame] = Field(default_factory=list)
     # World commands recorded so far in this run (what "save run" would hold).
     recorded_commands: int = 0
     replay: ReplayFrame | None = None
@@ -284,6 +297,15 @@ class SetCommitmentPayload(BaseModel):
     policy: Literal["none", "preempt"]
 
 
+class CancelTaskPayload(BaseModel):
+    task_id: str
+
+
+class SetTaskPriorityPayload(BaseModel):
+    task_id: str
+    priority: int = Field(ge=1, le=5)
+
+
 class ResetPayload(BaseModel):
     seed: int | None = None
 
@@ -303,6 +325,8 @@ class Command(BaseModel):
         "inject_stress",
         "inject_anomalies",
         "set_commitment",
+        "cancel_task",
+        "set_task_priority",
         "reset",
     ]
     payload: dict = Field(default_factory=dict)
@@ -361,5 +385,7 @@ PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "inject_stress": InjectStressPayload,
     "inject_anomalies": InjectAnomaliesPayload,
     "set_commitment": SetCommitmentPayload,
+    "cancel_task": CancelTaskPayload,
+    "set_task_priority": SetTaskPriorityPayload,
     "reset": ResetPayload,
 }
