@@ -330,3 +330,14 @@ def test_the_timed_search_escapes_too_and_charges_distance() -> None:
     assert path is not None
     assert path.cells[:2] == [(6, 10, 0), (5, 10, 0)]
     assert math.isclose(path.flight_cost, 7.0)
+
+
+def test_heading_is_a_compass_bearing() -> None:
+    """Grid y grows northwards (latitude), so +y is 0 degrees and +x is 90."""
+    expected = {(0, 1): 0.0, (1, 0): 90.0, (0, -1): 180.0, (-1, 0): 270.0, (1, 1): 45.0}
+    for (dx, dy), bearing in expected.items():
+        drone = Drone(id="d", pos=(5.0, 5.0, 0), home_base=(0, 0, 0), speed=0.5,
+                      state=DroneState.MOVING)
+        drone_mod.assign_path(drone, [(5 + dx, 5 + dy, 0)])
+        drone_mod.advance(drone, 1.0, DroneConfig())
+        assert math.isclose(drone.heading, bearing), (dx, dy, drone.heading)

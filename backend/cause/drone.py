@@ -116,7 +116,10 @@ def advance(
                 drone.reposition_distance += remaining
             remaining = 0.0
 
-        drone.heading = (math.degrees(math.atan2(dx, -dy))) % 360.0
+        # Compass bearing. Grid y grows northwards (latitude = origin + y), so
+        # north is +dy; atan2(dx, -dy) was the screen convention and showed
+        # every heading mirrored north-south.
+        drone.heading = (math.degrees(math.atan2(dx, dy))) % 360.0
 
     drone.pos = (x, y, layer)
     return drone.path_index >= len(drone.path)

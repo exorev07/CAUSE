@@ -38,6 +38,10 @@ export function batteryColor(pct: number): string {
   return '#ef4444';
 }
 
+// Loss-of-separation markers (ADR 0014). Not on the uncertainty ramp: an orange
+// ring read as one more asset, so the markers use the one colour no asset can be.
+export const SEPARATION_COLOR = '#f8fafc';
+
 export const SEVERITY_COLORS: Record<string, string> = {
   info: '#64748b',
   warning: '#fbbf24',

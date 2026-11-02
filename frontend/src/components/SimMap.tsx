@@ -23,7 +23,7 @@ import {
 import type { AssetFrame, InitFrame, LatLon, StateFrame } from '../types';
 import { RegionSelect } from './RegionSelect';
 import { DroneMarker } from './DroneMarker';
-import { uncertaintyColor } from '../lib/colors';
+import { SEPARATION_COLOR, uncertaintyColor } from '../lib/colors';
 
 /** Re-frames the view on the whole grid. Panning away is easy; getting back is not. */
 function FitGridButton({ bounds }: { bounds: [LatLon, LatLon] }) {
@@ -332,7 +332,7 @@ export function SimMap({
             color: '#fde047',
             weight: 0,
             fillColor: '#fde047',
-            fillOpacity: 0.16,
+            fillOpacity: 0.24,
             interactive: false,
           }}
         />
@@ -346,12 +346,13 @@ export function SimMap({
           <CircleMarker
             key={`sep-${s.tick}-${i}`}
             center={s.pos}
-            radius={5}
+            radius={8}
             pathOptions={{
-              color: '#fb923c',
+              color: SEPARATION_COLOR,
               weight: 1.5,
+              dashArray: '3 3',
               fill: false,
-              opacity: Math.max(0.15, 1 - age / 300),
+              opacity: Math.max(0.35, 1 - age / 300),
             }}
           >
             <Tooltip>loss of separation · tick {s.tick}</Tooltip>
