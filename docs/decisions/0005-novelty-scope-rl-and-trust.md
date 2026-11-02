@@ -27,7 +27,12 @@ it yields five shallow ones and no defensible claim.
 2. **Trust-aware bidding** for *drone* maintenance — the gap the project's own
    literature search found unoccupied (existing work targets maintenance of the
    *inspected asset*, not the inspecting drone). Fault injection yields a clean
-   ablation table.
+   ablation table. *Narrowed 2026-11-03: a later search found drone health
+   already used in multi-UAV assignment (Medeiros et al., IEEE SysCon 2014),
+   where health is observable from onboard prognostics. The claim is a
+   **latent** sensing fault that the drone cannot see in itself, inferred
+   from cross-checked inspection verdicts and acted on by servicing
+   (`docs/paper/literature-review.md` §6).*
 
 **Implemented and described, not separately evaluated:** active-sensing
 info-value framing (it drives task generation, so it is load-bearing regardless).

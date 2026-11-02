@@ -1,6 +1,6 @@
 # 0012 — Trust-aware bidding: latent defects, cross-checked inspections, drone maintenance alerts
 
-**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off; targeted cross-checks (§11, follow-up variant): 3 of 5 at the graded 5% base share, an oracle passes 5 of 5 (Finding 36) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
+**Status:** accepted 2026-10-12, with the primary metric changed after the headroom gate (§7); yes/no reports failed in the campaign (Finding 23); measured-reading gate (§9) passed 4 of 5 thresholds, failed on cost (Finding 24); implemented and campaigned (§10, Finding 25): 3 of 5 at the pre-registered share on 20 seeds, no share passes all five, reported as a disclosed trade-off; targeted cross-checks (§11, follow-up variant): 3 of 5 at the graded 5% base share, an oracle passes 5 of 5 (Finding 36); novelty claim narrowed 2026-11-03 (Context) · **Date:** 2026-10-12 · **Implements:** ADR 0005, claim #2
 
 ## Context
 
@@ -9,6 +9,23 @@ notices from its own inspection results that one of its drones has gone
 unreliable, avoids relying on it, and tells the manager it needs servicing. The
 literature search found work on predictive maintenance of the *inspected asset*,
 not of the inspecting drone.
+
+*Narrowed 2026-11-03.* A fuller search found the claim too broad in two ways,
+and neither changes any decision below:
+
+- **Drone health in assignment exists** when health is observable: Medeiros et
+  al., "PHM-based Multi-UAV task assignment" (IEEE SysCon 2014) assigns tasks
+  using each UAV's prognostics. The fault here is **latent**: a degraded sensor
+  that the drone cannot detect in itself and that leaves its behaviour
+  unchanged, so it has to be inferred from disagreement with peers.
+- **Trust from comparing measurements exists** in coverage: Pierson and
+  Schwager (ISRR 2013, Springer 2016; IJRR 2017) adapt inter-robot trust online
+  from sensor disagreement. What is new here is the inspection setting (discrete
+  verdicts, false clears as the harm), the cost of the cross-check share, and
+  acting by servicing rather than reweighting or exclusion.
+
+The paper states claim #2 in these terms. Prior work for each point is in
+`docs/paper/literature-review.md` §6.
 
 The seams exist and are inert: `Drone.trust` is pinned at 1.0, the `fixed`
 formula has a trust term, tasks carry `redundancy_required`, and
