@@ -86,19 +86,29 @@ drone is flying to (status `ASSIGNED`, drone `MOVING`; work already
 
 A knob that spreads task value at birth without changing mean load:
 `tasks.threshold_spread` = *w*. Each asset draws its own generation threshold
-once, uniformly from [0.35 − *w*, 0.35 + *w*], from a stream of its own
-(`[seed, 17]`, like the trust and fault streams). Drawing from the main stream
+once, uniformly from [*c* − *w*, *c* + *w*], from a stream of its own
+(`[seed, 19]`, like the trust and fault streams; 17 is reserved for ADR 0018's zone events). Drawing from the main stream
 would also move weather and anomalies, so the spread world would differ in more
 than task value. *w* = 0 draws nothing and is today's world. Only task
 generation reads the per-asset threshold. `urgency`'s bonus, staging, the shock
 button and `analyze.py`'s "taskable" set keep the global 0.35.
 A task is then born at roughly its asset's threshold, so values differ by up to 2*w*.
 
-- Sweep *w* ∈ {0, 0.10, 0.20, 0.30}. Keep *w* ≤ 0.30 so no threshold falls
-  near zero.
+**The centre *c* is load-neutral** (`sim.load_neutral_centre`). An asset
+generates tasks at a rate of roughly 1/threshold, so it holds the mean of
+1/threshold at 1/0.35: ln((*c* + *w*)/(*c* − *w*))/2*w* = 1/0.35. That gives
+*c* = 0.360, 0.387 and 0.432 at *w* = 0.1, 0.2 and 0.3. *Amended 2026-11-03,
+after the gate (Finding 42) and before any campaign run:* a range centred on
+0.35 raised task count by +14% at *w* = 0.2 and +33% at 0.3, so spread was
+confounded with load.
+
+- Sweep *w* ∈ {0, 0.1, 0.2, 0.3}.
 - **Load check.** Report tasks generated per run at each *w*. If it moves by
-  more than 10% from *w* = 0, the sweep confounds spread with load. In that
-  case, scale `generation_threshold` to hold task count and say so.
+  more than 10% from *w* = 0, that point is confounded with load. On the gate,
+  with the load-neutral centre, the change is within ±1.5% (`nominal`) and −4 to
+  −6% (`anomaly`) up to *w* = 0.2. At 0.3 it is −7% and −12%: thresholds up to
+  0.73 put more low-criticality assets out of reach (Finding 27's effect). So
+  H4 is read at *w* = 0.2, and 0.3 is reported with that caveat.
 - Disclosed in the paper as a stress test of Findings 5–11, not a new world.
 
 ### C. The factorial
@@ -133,6 +143,11 @@ ticks. It checks two things:
 
 No hypothesis is tested on the gate.
 
+*Gate run 2026-11-03 (Finding 42):* both modes run and churn, and no drone was
+grounded. *m* = 0.2 kept: it had the best composite over `anomaly` and
+`anomaly_scarce` (−9.8% vs `urgency`, against −9.6% at 0.5 and −4% at 0.1).
+The spread load check led to the load-neutral centre (§B).
+
 ### F. Campaign `prior_commitment/` (citable)
 
 `urgency` bidding throughout for part A:
@@ -149,8 +164,8 @@ No hypothesis is tested on the gate.
   run in saturated worlds, so expect it to dominate the wall time.
 
 Then campaign `value_spread/` (`experiments/configs/value_spread.yaml`): *w* ∈
-{0, 0.1, 0.2, 0.3} × {`nearest`, `urgency`, `nearest+preempt`,
-`urgency+preempt`} × {`anomaly`, `nominal`}, 20 seeds, 640 runs.
+{0, 0.1, 0.2, 0.3} × {`nearest`, `fixed`, `urgency`, `urgency+preempt`} ×
+{`anomaly`, `nominal`}, 20 seeds, 640 runs.
 
 ### G. Hypotheses (pre-registered; paired tests vs `urgency+preempt`, p < 0.05)
 
@@ -163,9 +178,19 @@ Then campaign `value_spread/` (`experiments/configs/value_spread.yaml`): *w* ∈
   (at least +5%) in at least two of the four regimes.
 - **H3, decomposition.** Commitment explains a larger share of composite
   variance than scoring in at least three of the four regimes (§C).
-- **H4, spread.** At *w* = 0.3, the scoring gap (`urgency` vs `nearest`, both
-  firm) on routine latency stays below half the commitment gap (`preempt` vs
-  firm, both `urgency`).
+- **H4, spread.** In `anomaly` at *w* = 0.2, the scoring gap stays below half
+  the commitment gap on the composite. The composite is the mean of the paired %
+  changes in weighted anomaly response and mean latency, as in Finding 33. The
+  scoring gap is the better of `fixed` and `urgency` vs `nearest`, all firm. The
+  commitment gap is `urgency+preempt` vs `urgency`.
+  *Amended 2026-11-03, after the gate and before any campaign run.* The first
+  wording used *w* = 0.3, which is confounded with load (§B). It compared the
+  gaps on routine latency, where preemption's gain does not show (its gain is
+  in anomaly response). And its only scoring rule was `urgency`, which rewards
+  only value above the global 0.35. `fixed` weights value directly, so it is
+  the fair test of whether scoring can use the spread. `nominal` is reported as
+  a control. On the gate, `urgency` and `nearest` are identical there at every
+  *w*: with spare capacity, order does not matter.
 
 **Reading the outcomes.** Every outcome is reportable:
 

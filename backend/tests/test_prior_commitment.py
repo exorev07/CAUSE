@@ -19,7 +19,13 @@ from cause.bidding.commitment import (
     ReauctionPolicy,
 )
 from cause.config import AnomalyConfig, SimConfig
-from cause.sim import Simulation, build_commitment_policy, build_policy, split_policy_spec
+from cause.sim import (
+    Simulation,
+    build_commitment_policy,
+    build_policy,
+    load_neutral_centre,
+    split_policy_spec,
+)
 from cause.types import DroneState, TaskStatus
 
 
@@ -211,14 +217,26 @@ def test_spread_draws_thresholds_in_range_from_its_own_stream() -> None:
     a = Simulation(config, policy=build_policy("nearest", config))
     b = Simulation(spread(config, 0.2), policy=build_policy("nearest", config))
     thresholds = [x.generation_threshold for x in b.state.assets.values()]
-    assert all(0.15 <= t <= 0.55 for t in thresholds)
+    centre = load_neutral_centre(0.35, 0.2)
+    assert all(centre - 0.2 <= t <= centre + 0.2 for t in thresholds)
     assert max(thresholds) - min(thresholds) > 0.2
+    # Load-neutral: the mean generation rate (~1/threshold) is the uniform world's.
+    assert sum(1 / t for t in thresholds) / len(thresholds) == pytest.approx(1 / 0.35, rel=0.08)
     # Same world otherwise: assets, weather and the anomaly stream are untouched.
     assert [x.cell for x in a.state.assets.values()] == [x.cell for x in b.state.assets.values()]
     a.run(600)
     b.run(600)
     stream = [(r.asset_id, r.tick, r.magnitude) for r in a.state.anomalies]
     assert stream == [(r.asset_id, r.tick, r.magnitude) for r in b.state.anomalies]
+
+
+@pytest.mark.parametrize("w", [0.05, 0.2, 0.3])
+def test_load_neutral_centre_preserves_mean_rate(w: float) -> None:
+    import math
+
+    c = load_neutral_centre(0.35, w)
+    assert c > 0.35
+    assert math.log((c + w) / (c - w)) / (2 * w) == pytest.approx(1 / 0.35, rel=1e-9)
 
 
 def test_spread_must_stay_below_the_threshold() -> None:

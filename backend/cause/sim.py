@@ -121,6 +121,24 @@ COMMITMENT_POLICIES: dict[str, type] = {
 _GROUND_ONLY_COMMITMENT = (ReauctionPolicy, OpportunismPolicy)
 
 
+def load_neutral_centre(threshold: float, spread: float) -> float:
+    """Centre c of U[c - w, c + w] with E[1/x] = 1/threshold (ADR 0019 §B).
+
+    For U[c - w, c + w], E[1/x] = ln((c + w) / (c - w)) / 2w, which falls as c
+    rises, so bisection on c in (w, w + 10) finds it. Above `threshold`, since
+    1/x is convex.
+    """
+    target = 1.0 / threshold
+    lo, hi = spread + 1e-9, spread + 10.0
+    for _ in range(100):
+        mid = (lo + hi) / 2.0
+        if math.log((mid + spread) / (mid - spread)) / (2.0 * spread) > target:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
 @dataclass
 class _Held:
     """An assignment a re-auction released, kept to tell churn from a no-op."""
@@ -479,6 +497,11 @@ class Simulation:
         From a stream of its own, like faults: drawing from the main stream
         would also move weather and anomalies, so a spread world would differ
         from the uniform one in more than task value.
+
+        The range is centred so the mean of 1/threshold is unchanged. An asset
+        generates tasks at a rate of roughly 1/threshold, so a range centred on
+        the threshold itself raised load (+14% tasks at w = 0.2, +33% at 0.3 on
+        the gate), and spread would have been confounded with load.
         """
         spread = self.config.tasks.threshold_spread
         if spread <= 0.0:
@@ -486,10 +509,11 @@ class Simulation:
         base = self.config.tasks.generation_threshold
         if spread >= base:
             raise ValueError("tasks.threshold_spread must stay below generation_threshold")
-        rng = np.random.default_rng([self.config.seed, 17])
+        centre = load_neutral_centre(base, spread)
+        rng = np.random.default_rng([self.config.seed, 19])  # 17 is ADR 0018's zone stream
         for asset_id in sorted(self.state.assets):
             self.state.assets[asset_id].generation_threshold = float(
-                rng.uniform(base - spread, base + spread)
+                rng.uniform(centre - spread, centre + spread)
             )
 
     def _scatter_obstacles(self) -> None:

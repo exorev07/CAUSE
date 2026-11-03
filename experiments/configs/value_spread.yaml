@@ -4,16 +4,20 @@
 #
 # Every auto task is born at ~generation_threshold (0.35), so with uniform value every
 # bid formula is nearest (Findings 5-11). Here each asset draws its own threshold from
-# [0.35 - w, 0.35 + w] (tasks.threshold_spread), so tasks are born up to 2w apart.
+# [c - w, c + w] (tasks.threshold_spread), with c load-neutral (mean 1/threshold held at
+# 1/0.35), so tasks are born up to 2w apart at about the same total load.
 #
-# Pre-registered (ADR 0019 §G, 2026-11-03, before any campaign run):
-#   H4 at w = 0.3 the scoring gap (urgency vs nearest, both firm) on routine latency
-#      stays below half the commitment gap (urgency+preempt vs urgency).
-# Load check: if tasks created moves > 10% from w = 0, spread is confounded with load
-# and the readout says so (scratch gate: data/runs/scratch_prior/gate_spread.yaml).
+# Pre-registered (ADR 0019 §G, amended after the scratch gate, Finding 42, and before
+# any campaign run, 2026-11-03):
+#   H4 in `anomaly` at w = 0.2, the scoring gap (better of fixed and urgency vs nearest,
+#      all firm) stays below half the commitment gap (urgency+preempt vs urgency) on the
+#      composite: mean of the paired % changes in weighted anomaly response and mean
+#      latency. `nominal` is a control.
+# Load check: tasks created within 10% of w = 0, or the point is flagged. On the gate
+# w = 0.3 is -7% (nominal) / -12% (anomaly), so it is reported with that caveat.
 
 name: value_spread
-policies: [nearest, urgency, nearest+preempt, urgency+preempt]
+policies: [nearest, fixed, urgency, urgency+preempt]
 seeds: 20
 ticks: 4000
 define_scenarios:
