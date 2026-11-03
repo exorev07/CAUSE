@@ -46,6 +46,15 @@ inflated earlier results, and each was caught by a gate or a mechanism check
 and then fixed (Findings 12, 19, 29). The audit is reported as a methodological
 lesson. Measure the ceiling, and explain a mechanism before trusting its effect.
 
+*Narrowed 2026-11-03.* Comparing commitment strategies is not new: Østergaard,
+Matarić and Sukhatme (IROS 2001; *Autonomous Robots* 2003) found opportunistic
+reassignment beats sticking to a task and that the best strategy depends on
+noise, and Heap and Pagnucco (AAAI 2012) measured a gain from re-auctioning.
+Each changed the whole strategy at once. What is new here is holding the bid
+function fixed while commitment varies, so the gain can be split between
+commitment and scoring, across load, energy and comms regimes. No decision below
+changes. Prior work is in `docs/paper/literature-review.md` §1a.
+
 ### 2. PPO answers one bounded question
 
 *Can a learned commitment policy recover the remaining headroom, without being
