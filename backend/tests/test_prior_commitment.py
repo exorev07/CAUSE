@@ -16,6 +16,7 @@ from cause.bidding.commitment import (
     NO_COMMITMENT,
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionPolicy,
     ReauctionPolicy,
 )
 from cause.config import AnomalyConfig, SimConfig
@@ -70,7 +71,9 @@ def test_specs_name_the_new_modes_and_the_margin_comes_from_config() -> None:
     assert policy.decide(None).switch_margin == 0.5  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("policy", [ReauctionPolicy(), OpportunismPolicy()])
+@pytest.mark.parametrize(
+    "policy", [ReauctionPolicy(), OpportunismPolicy(), PreemptReauctionPolicy()]
+)
 def test_new_modes_refuse_comms(policy) -> None:
     config = SimConfig(seed=1)
     config = replace(config, comms=replace(config.comms, enabled=True))
@@ -251,3 +254,14 @@ def test_generation_honours_the_asset_threshold() -> None:
     asset.generation_threshold = 0.25
     created = tasks_mod.generate_tasks(sim.state, sim.config.tasks)
     assert asset.id in {t.asset_id for t in created}
+
+
+def test_preempt_reauction_does_both() -> None:
+    config = loaded()
+    sim = Simulation(config, policy=build_policy("urgency", config),
+                     commitment_policy=PreemptReauctionPolicy())
+    for _ in range(1200):
+        sim.tick()
+        assert_consistent(sim)
+    assert sim.state.preemptions > 0
+    assert sim.state.reallocations > sim.state.preemptions

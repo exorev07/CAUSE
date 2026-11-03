@@ -129,6 +129,20 @@ class ReauctionPolicy:
         return Commitment(reauction=True)
 
 
+class PreemptReauctionPolicy:
+    """Re-auction after every completion, and preempt for urgent work.
+
+    Finding 43: preemption wins under saturation, re-auctioning with slack.
+    The two act on different things (urgent pull-off vs routine reassignment),
+    so this asks whether one fleet gets both. Exploratory, not pre-registered.
+    """
+
+    name = "preempt_reauction"
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return Commitment(preempt=True, reauction=True)
+
+
 class OpportunismPolicy:
     """Value-triggered decommitment: switch whenever another task bids clearly better.
 

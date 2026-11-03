@@ -44,6 +44,7 @@ from .bidding.commitment import (
     NoCommitmentPolicy,
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionPolicy,
     PreemptReservePolicy,
     ReauctionPolicy,
 )
@@ -114,11 +115,13 @@ COMMITMENT_POLICIES: dict[str, type] = {
     # Published strategies as baselines on the same spectrum (ADR 0019).
     "reauction": ReauctionPolicy,
     "opportunism": OpportunismPolicy,
+    # Both ends of Finding 43 at once (exploratory).
+    "preempt_reauction": PreemptReauctionPolicy,
 }
 
 # Commitment modes that refuse comms and bundles (ADR 0019 §A): their release
 # and switch steps assume one ground view of every assignment.
-_GROUND_ONLY_COMMITMENT = (ReauctionPolicy, OpportunismPolicy)
+_GROUND_ONLY_COMMITMENT = (ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy)
 
 
 def load_neutral_centre(threshold: float, spread: float) -> float:

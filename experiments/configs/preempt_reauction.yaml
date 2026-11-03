@@ -1,0 +1,14 @@
+# Exploratory follow-up to Finding 43 (NOT pre-registered): does one fleet get both
+# ends of the spectrum, preemption's anomaly response under saturation and
+# re-auctioning's gains with slack?
+#
+#   python experiments/run_experiment.py --config experiments/configs/preempt_reauction.yaml --jobs 8
+#
+# Written into data/runs/prior_commitment/ so the same seeds pair with every
+# policy there (same code version: adding this policy changes no other).
+
+name: prior_commitment
+policies: [urgency+preempt_reauction]
+scenarios: [anomaly, anomaly_spare, anomaly_sparse, anomaly_scarce]
+seeds: 20
+ticks: 4000

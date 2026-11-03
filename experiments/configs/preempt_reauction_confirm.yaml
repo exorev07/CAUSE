@@ -1,0 +1,17 @@
+# Confirmation of Finding 44 on fresh seeds 21-40 (pre-registered in notes.md,
+# Finding 44, 2026-11-03, before these seeds were run). Seeds 1-20 already exist
+# in data/runs/prior_commitment/ and are skipped; the readout uses 21-40 only.
+#
+#   python experiments/run_experiment.py --config experiments/configs/preempt_reauction_confirm.yaml --jobs 8
+#   python experiments/prior.py --confirm
+#
+#   H5a preempt_reauction beats preempt on the composite in all four regimes.
+#   H5b it beats reauction on the composite in anomaly and anomaly_sparse, and is
+#       within 2% (mean) of it in anomaly_spare and anomaly_scarce.
+#   H5c no drone is grounded in any run.
+
+name: prior_commitment
+policies: [urgency, urgency+preempt, urgency+reauction, urgency+preempt_reauction]
+scenarios: [anomaly, anomaly_spare, anomaly_sparse, anomaly_scarce]
+seeds: 40
+ticks: 4000
