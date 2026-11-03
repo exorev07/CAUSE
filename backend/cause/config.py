@@ -115,6 +115,12 @@ class TaskConfig:
     # How long a manager cancel keeps new tasks off the asset. Dashboard only.
     cancel_snooze_ticks: int = 300
 
+    # Spread of per-asset generation thresholds (ADR 0019 §B): each asset draws
+    # its own from [threshold - w, threshold + w], so tasks are born at
+    # different values instead of all at ~`generation_threshold`. 0.0 is the
+    # uniform world every earlier run used, and draws nothing.
+    threshold_spread: float = 0.0
+
 
 @dataclass(frozen=True)
 class BidWeights:
@@ -181,6 +187,10 @@ class CommitmentConfig:
     # moves it to find where pulling a drone off routine work stops paying. At
     # 0.0 every open anomaly qualifies: the behaviour every earlier run used.
     preempt_min_severity: float = 0.0
+    # `opportunism` (ADR 0019): switch only when an open task bids better than
+    # the current one by this fraction of the current bid's size. The
+    # hysteresis any switching rule needs, or drones chatter between tasks.
+    switch_margin: float = 0.2
 
 
 @dataclass(frozen=True)

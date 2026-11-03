@@ -1,0 +1,39 @@
+# Published commitment strategies on one spectrum, bid function held fixed (ADR 0019 §A, §C).
+#
+#   python experiments/run_experiment.py --config experiments/configs/prior_commitment.yaml --jobs 8
+#   python experiments/analyze.py --runs data/runs/prior_commitment --baseline urgency+preempt
+#
+# The spectrum, by what makes a drone drop routine work it is flying to:
+#   urgency               firm: never (Contract Net)
+#   urgency+preempt       an urgent task nobody idle took (ADR 0011; Doucette et al. 2016)
+#   urgency+opportunism   a newly announced task bids better by commitment.switch_margin
+#                         (Østergaard et al. 2001)
+#   urgency+reauction     any completion: every unstarted assignment reopens
+#                         (Nanjanath & Gini 2010; Heap & Pagnucco 2012)
+#   urgency+energy_switch preempt plus a reserve while recharges are frequent (strong baseline)
+# Factorial (§C): {nearest, fixed, urgency} x {firm, preempt}. The three firm cells are
+# rerun here so every cell shares one code version.
+#
+# Pre-registered (ADR 0019 §G, 2026-11-03, before any campaign run). Paired by seed,
+# p < 0.05, vs urgency+preempt:
+#   H1 opportunism and reauction do not beat preempt on criticality-weighted anomaly
+#      response in any of the four regimes.
+#   H2 each costs more than preempt on reallocations per task (>= 2x) and on routine
+#      latency or energy per task (>= +5%) in at least two of the four regimes.
+#   H3 commitment explains more composite variance than scoring in >= 3 of 4 regimes.
+# Opportunism's margin was chosen on the scratch gate (data/runs/scratch_prior), not here.
+
+name: prior_commitment
+policies:
+  - nearest
+  - fixed
+  - urgency
+  - nearest+preempt
+  - fixed+preempt
+  - urgency+preempt
+  - urgency+opportunism
+  - urgency+reauction
+  - urgency+energy_switch
+scenarios: [anomaly, anomaly_spare, anomaly_sparse, anomaly_scarce]
+seeds: 20
+ticks: 4000

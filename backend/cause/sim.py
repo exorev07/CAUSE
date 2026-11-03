@@ -42,8 +42,10 @@ from .bidding.commitment import (
     EnergySwitchPolicy,
     LearnedCommitmentPolicy,
     NoCommitmentPolicy,
+    OpportunismPolicy,
     PreemptPolicy,
     PreemptReservePolicy,
+    ReauctionPolicy,
 )
 from .bidding.fixed import FixedFormulaBidPolicy, NearestTaskBidPolicy, UrgencyBidPolicy
 from .bidding.idle import (
@@ -109,7 +111,25 @@ COMMITMENT_POLICIES: dict[str, type] = {
     "energy_switch": EnergySwitchPolicy,
     # PPO, exported to numpy (ADR 0015). Needs a weights file to build.
     "learned": LearnedCommitmentPolicy,
+    # Published strategies as baselines on the same spectrum (ADR 0019).
+    "reauction": ReauctionPolicy,
+    "opportunism": OpportunismPolicy,
 }
+
+# Commitment modes that refuse comms and bundles (ADR 0019 §A): their release
+# and switch steps assume one ground view of every assignment.
+_GROUND_ONLY_COMMITMENT = (ReauctionPolicy, OpportunismPolicy)
+
+
+@dataclass
+class _Held:
+    """An assignment a re-auction released, kept to tell churn from a no-op."""
+
+    task_id: str
+    assigned_tick: int | None
+    claim_tick: int | None
+    claim_distance: float
+    flown: float  # cells flown towards the task since the claim
 
 # Window over which the fleet's drain rate is measured for idle decisions.
 DRAIN_WINDOW_TICKS = 100
@@ -198,6 +218,8 @@ def build_commitment_policy(name: str, config: SimConfig) -> CommitmentPolicy:
     policy_cls = COMMITMENT_POLICIES[name]
     if policy_cls is LearnedCommitmentPolicy:
         return LearnedCommitmentPolicy.load(config.drones.count)
+    if policy_cls is OpportunismPolicy:
+        return OpportunismPolicy(config.commitment.switch_margin)
     return policy_cls()
 
 
@@ -340,6 +362,17 @@ class Simulation:
         if self.config.auction.bundle_max < 1:
             raise ValueError("auction.bundle_max must be at least 1")
         self.resolve = auction.RESOLVERS.get(resolver, auction.resolve)
+        if isinstance(self.commitment_policy, _GROUND_ONLY_COMMITMENT) and (
+            self.config.comms.enabled or self.bundling
+        ):
+            # Same reasoning as bundles under comms: refuse, never half-run.
+            raise ValueError(
+                f"{self.commitment_policy.name} supports neither comms nor bundles (ADR 0019)"
+            )
+        # A task completed since the last auction: what a re-auction waits for.
+        self._completed_since_auction = False
+        # Tasks open at the last switch step, so opportunism sees only new ones.
+        self._open_seen: set[str] = set()
 
         # Trust's own streams (ADR 0012). Who inspects what depends on the policy,
         # so sensing draws must never touch self.rng. Creating a generator draws
@@ -371,6 +404,7 @@ class Simulation:
         )
 
         self._schedule_faults()
+        self._spread_thresholds()
 
         # Commands land here and are drained at step 1 of the next tick, never
         # applied mid-tick -- that is what keeps a run replayable.
@@ -438,6 +472,25 @@ class Simulation:
         for index in sorted(int(i) for i in chosen):
             onset = int(rng.integers(cfg.fault_onset_min, cfg.fault_onset_max + 1))
             self.state.fault_onsets[ids[index]] = onset
+
+    def _spread_thresholds(self) -> None:
+        """Give each asset its own generation threshold (ADR 0019 §B).
+
+        From a stream of its own, like faults: drawing from the main stream
+        would also move weather and anomalies, so a spread world would differ
+        from the uniform one in more than task value.
+        """
+        spread = self.config.tasks.threshold_spread
+        if spread <= 0.0:
+            return
+        base = self.config.tasks.generation_threshold
+        if spread >= base:
+            raise ValueError("tasks.threshold_spread must stay below generation_threshold")
+        rng = np.random.default_rng([self.config.seed, 17])
+        for asset_id in sorted(self.state.assets):
+            self.state.assets[asset_id].generation_threshold = float(
+                rng.uniform(base - spread, base + spread)
+            )
 
     def _scatter_obstacles(self) -> None:
         """Place building blocks so A* has something to route around."""
@@ -528,9 +581,12 @@ class Simulation:
     def finish_tick(self) -> None:
         """Steps 2c-8, under whatever `self.commitment` now holds."""
         dt = self.config.dt
+        released = self._step_reauction()   # 2b2
         self._step_reservations()           # 2c
         awards = self._step_auction()       # 3
+        self._settle_reauction(released)    # 3a
         self._step_preempt()                # 3b
+        self._step_switch()                 # 3b2
         self._refresh_ground_views()        # 3c
         self._step_replan()                 # 4
         self._step_idle()                   # 4b
@@ -1236,11 +1292,131 @@ class Simulation:
                 # Out of the holder's tail, with everything after it: those were
                 # priced from this task's end.
                 self._release_tail(holder, holder.bundle.index(task.id))
-            self._abandon(best, f"preempted for urgent {task.id}")
+            self._decommit(best, f"preempted for urgent {task.id}")
             # An urgent claim outranks any routine bid if a conflict comes to light.
             self._assign(Award(task_id=task.id, drone_id=best.id, value=math.inf,
                                components={"preempted": 1.0}))
             self.state.preemptions += 1
+
+    def _decommit(self, drone: Drone, reason: str) -> None:
+        """Take a drone off the task it is flying to, and count the churn (ADR 0019 §D)."""
+        self.state.reallocations += 1
+        self.state.wasted_distance += drone.distance_travelled - drone.claim_distance
+        self._abandon(drone, reason)
+
+    def _step_reauction(self) -> dict[str, _Held]:
+        """After any completion, reopen every unstarted assignment (ADR 0019 §A).
+
+        Before step 2c, so the released routes are not reserved this tick.
+        Released quietly, with no event: a re-auction that hands the drone its
+        own task back is not news, and `_settle_reauction` tells the two apart.
+        """
+        completed, self._completed_since_auction = self._completed_since_auction, False
+        if not self.commitment.reauction or not completed:
+            return {}
+        released: dict[str, _Held] = {}
+        for drone in self.state.drones.values():
+            if drone.state != DroneState.MOVING or drone.current_task_id is None:
+                continue
+            task = self.state.tasks.get(drone.current_task_id)
+            if task is None or task.status != TaskStatus.ASSIGNED:
+                continue  # work already under way is never dropped
+            released[drone.id] = _Held(
+                task_id=task.id,
+                assigned_tick=task.assigned_tick,
+                claim_tick=drone.claim_tick,
+                claim_distance=drone.claim_distance,
+                flown=drone.distance_travelled - drone.claim_distance,
+            )
+            self._release(drone, task.id)
+            drone_mod.clear_task(drone)
+            drone.state = DroneState.IDLE
+        return released
+
+    def _settle_reauction(self, released: dict[str, _Held]) -> None:
+        """Count a released drone as churn only if the re-auction changed its task.
+
+        One that won its own task back keeps its original claim and assignment
+        times, so a re-auction that changes nothing changes no latency metric.
+        """
+        for drone_id, held in released.items():
+            drone = self.state.drones[drone_id]
+            if drone.current_task_id == held.task_id:
+                task = self.state.tasks[held.task_id]
+                task.assigned_tick = held.assigned_tick
+                drone.claim_tick = held.claim_tick
+                drone.claim_distance = held.claim_distance
+                continue
+            self.state.reallocations += 1
+            self.state.wasted_distance += held.flown
+            self.state.event_log.append(
+                Event(
+                    tick=self.state.tick,
+                    kind=EventKind.TASK_ABANDONED,
+                    text=f"{drone_id} re-auctioned off {held.task_id}",
+                    severity="warning",
+                )
+            )
+
+    def _step_switch(self) -> None:
+        """Opportunism: drop routine work for a newly announced task that bids clearly better.
+
+        Triggered by announcements, as in a contract-net market and in
+        Østergaard et al.'s robots reacting to a new emergency: a task that
+        became open since the last step (new, or reopened) is offered to every
+        drone flying to routine work. Re-pricing every open task every tick was
+        30x the cost of a firm run for little extra, since a task already open
+        last tick was already compared.
+
+        Every bid goes through `_price`, so the floor still comes before the
+        policy. Urgent work is never dropped, as for preemption. Switches are
+        granted largest gain first, one per drone and per task, so the outcome
+        does not depend on drone order.
+        """
+        margin = self.commitment.switch_margin
+        if margin is None:
+            return
+        now_open = {t.id for t in self.state.tasks.values() if t.status == TaskStatus.OPEN}
+        announced, self._open_seen = now_open - self._open_seen, now_open
+        open_tasks = [self.state.tasks[i] for i in sorted(announced)]
+        if not open_tasks:
+            return
+        offers: list[tuple[float, str, Bid]] = []
+        for drone in self.state.drones.values():
+            if drone.state != DroneState.MOVING or drone.current_task_id is None:
+                continue
+            if drone.in_service_until is not None:
+                continue
+            current = self.state.tasks.get(drone.current_task_id)
+            if current is None or current.status != TaskStatus.ASSIGNED:
+                continue
+            if self._is_urgent(current):
+                continue
+            obs = build_observation(self.state, drone, self.grid.revision)
+            now = self._price(drone, current, obs, obs, drone.cell, False)
+            if now is None:
+                continue
+            bar = now.value + margin * abs(now.value)
+            best: Bid | None = None
+            for task in open_tasks:
+                bid = self._price(drone, task, obs, obs, drone.cell, False)
+                if bid is not None and bid.value > bar and (best is None or bid.value > best.value):
+                    best = bid
+            if best is not None:
+                offers.append((best.value - now.value, drone.id, best))
+
+        offers.sort(key=lambda o: (-o[0], o[1]))
+        moved: set[str] = set()
+        taken: set[str] = set()
+        for gain, drone_id, bid in offers:
+            if drone_id in moved or bid.task_id in taken:
+                continue
+            moved.add(drone_id)
+            taken.add(bid.task_id)
+            drone = self.state.drones[drone_id]
+            self._decommit(drone, f"switched to {bid.task_id}")
+            self._assign(Award(task_id=bid.task_id, drone_id=drone_id, value=bid.value,
+                               components={**bid.components, "switched": gain}))
 
     def _step_replan(self) -> None:
         """Replan anyone whose map is stale -- the no-fly-zone response path."""
@@ -1836,6 +2012,7 @@ class Simulation:
             task.assigned_tick = claim_tick
         task.status = TaskStatus.DONE
         task.completed_tick = done_tick
+        self._completed_since_auction = True
         return resolved
 
     def _record_belief(self, asset: Asset, done_tick: int) -> float:

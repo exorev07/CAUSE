@@ -60,6 +60,12 @@ METRICS: dict[str, dict[str, Any]] = {
     "mean_risk_exposure": {"label": "Risk exposure", "higher_is_better": False,
                            "fmt": "{:.4f}"},
     "preemptions": {"label": "Preemptions", "higher_is_better": False, "fmt": "{:.1f}"},
+    # Churn from any commitment mode (ADR 0019 §D). Hidden when all zero: a
+    # firm-only campaign has none.
+    "reallocations_per_task": {"label": "Reallocations / task", "higher_is_better": False,
+                               "fmt": "{:.3f}", "zero_hidden": True},
+    "wasted_distance_share": {"label": "Distance to dropped tasks (share)",
+                              "higher_is_better": False, "fmt": "{:.4f}", "zero_hidden": True},
     "final_mean_uncertainty": {"label": "Final uncertainty", "higher_is_better": False,
                                "fmt": "{:.3f}"},
     "final_mean_uncertainty_taskable": {"label": "Final uncertainty, taskable assets",

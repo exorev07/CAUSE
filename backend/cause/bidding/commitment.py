@@ -34,6 +34,13 @@ from .idle import FleetEnergy
 class Commitment:
     reserve: int = 0
     preempt: bool = False
+    # Two published strategies, as baselines on the same spectrum (ADR 0019).
+    # `reauction`: every unstarted assignment reopens whenever a task completes
+    # (Nanjanath & Gini 2010; Heap & Pagnucco 2012). `switch_margin`: a drone
+    # drops routine work for any open task that bids better by this fraction
+    # (opportunism, Østergaard et al. 2001). None means off.
+    reauction: bool = False
+    switch_margin: float | None = None
 
 
 # No reserve, no preemption: the behaviour every result before ADR 0011 used.
@@ -106,6 +113,37 @@ class EnergySwitchPolicy:
     def decide(self, ctx: CommitmentContext) -> Commitment:
         scarce = ctx.recharges_recent >= self.recharges
         return Commitment(reserve=1 if scarce else 0, preempt=True)
+
+
+class ReauctionPolicy:
+    """Weak commitment: every completion reopens all unstarted assignments.
+
+    The repeated-auction baseline (Nanjanath & Gini 2010; Heap & Pagnucco
+    2012). No urgency test, on purpose: that is what separates it from
+    `preempt` on the commitment spectrum (ADR 0019 §A).
+    """
+
+    name = "reauction"
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return Commitment(reauction=True)
+
+
+class OpportunismPolicy:
+    """Value-triggered decommitment: switch whenever another task bids clearly better.
+
+    Østergaard et al. (2001)'s opportunism, with the margin as hysteresis. It
+    differs from `preempt` only in what triggers the drop: bid value, not an
+    anomaly alert (ADR 0019 §A).
+    """
+
+    name = "opportunism"
+
+    def __init__(self, margin: float = 0.2) -> None:
+        self.margin = margin
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return Commitment(switch_margin=self.margin)
 
 
 # --------------------------------------------------------------------------- #

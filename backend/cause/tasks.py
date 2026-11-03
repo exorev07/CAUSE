@@ -84,7 +84,12 @@ def generate_tasks(state: SimState, config: TaskConfig) -> list[Task]:
         # ignored -- which is the same class of failure as the priority-multiplier
         # trap that additive injection was introduced to avoid.
         priority = state.pending_priority.pop(asset.id, 0)
-        if priority == 0 and info_value(asset) < config.generation_threshold:
+        threshold = (
+            config.generation_threshold
+            if asset.generation_threshold is None
+            else asset.generation_threshold
+        )
+        if priority == 0 and info_value(asset) < threshold:
             continue
         # A manager cancel holds off autonomous tasks for a while; a manager flag
         # is newer intent and overrides it. Empty in every experiment.

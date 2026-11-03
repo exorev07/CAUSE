@@ -1,0 +1,27 @@
+# Does scoring start to matter once task values differ? (ADR 0019 §B, H4)
+#
+#   python experiments/run_experiment.py --config experiments/configs/value_spread.yaml --jobs 8
+#
+# Every auto task is born at ~generation_threshold (0.35), so with uniform value every
+# bid formula is nearest (Findings 5-11). Here each asset draws its own threshold from
+# [0.35 - w, 0.35 + w] (tasks.threshold_spread), so tasks are born up to 2w apart.
+#
+# Pre-registered (ADR 0019 §G, 2026-11-03, before any campaign run):
+#   H4 at w = 0.3 the scoring gap (urgency vs nearest, both firm) on routine latency
+#      stays below half the commitment gap (urgency+preempt vs urgency).
+# Load check: if tasks created moves > 10% from w = 0, spread is confounded with load
+# and the readout says so (scratch gate: data/runs/scratch_prior/gate_spread.yaml).
+
+name: value_spread
+policies: [nearest, urgency, nearest+preempt, urgency+preempt]
+seeds: 20
+ticks: 4000
+define_scenarios:
+  nominal_w10: {base: nominal, overrides: {tasks.threshold_spread: 0.1}}
+  nominal_w20: {base: nominal, overrides: {tasks.threshold_spread: 0.2}}
+  nominal_w30: {base: nominal, overrides: {tasks.threshold_spread: 0.3}}
+  anomaly_w10: {base: anomaly, overrides: {tasks.threshold_spread: 0.1}}
+  anomaly_w20: {base: anomaly, overrides: {tasks.threshold_spread: 0.2}}
+  anomaly_w30: {base: anomaly, overrides: {tasks.threshold_spread: 0.3}}
+scenarios: [nominal, nominal_w10, nominal_w20, nominal_w30,
+            anomaly, anomaly_w10, anomaly_w20, anomaly_w30]

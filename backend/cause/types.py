@@ -194,6 +194,10 @@ class Asset:
     # so their reports can be cross-validated.
     redundancy_required: int = 1
 
+    # This asset's own task-generation threshold (ADR 0019 §B). None means the
+    # config's `generation_threshold`, which is every world but the spread sweep.
+    generation_threshold: float | None = None
+
 
 @dataclass
 class Task:
@@ -376,6 +380,12 @@ class SimState:
 
     # Drones pulled off routine work for an urgent task (ADR 0011).
     preemptions: int = 0
+
+    # The churn cost of any commitment mode (ADR 0019 §D): drones taken off a
+    # task they were flying to, by preemption, a switch or a re-auction that
+    # changed the outcome, and the cells they had flown towards it.
+    reallocations: int = 0
+    wasted_distance: float = 0.0
 
     # Bundles (ADR 0017). Zero unless a bundle resolver is on. An append is a
     # task added behind a drone's current one; a promotion is a drone starting

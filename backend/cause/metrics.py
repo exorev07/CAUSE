@@ -397,6 +397,7 @@ class MetricsLogger:
         answered = [a for a in state.anomalies if a.resolved_tick is not None]
         responses = np.array([a.resolved_tick - a.tick for a in answered], dtype=float)
         weights = np.array([a.criticality for a in answered], dtype=float)
+        total_distance = sum(d.distance_travelled for d in state.drones.values())
 
         return {
             "run_id": self.run_id,
@@ -426,6 +427,16 @@ class MetricsLogger:
                 else None
             ),
             "preemptions": state.preemptions,
+            # Churn from any commitment mode (ADR 0019 §D), per completed task so
+            # runs that finish different amounts of work compare fairly.
+            "reallocations": state.reallocations,
+            "reallocations_per_task": (
+                round(state.reallocations / len(done), 6) if done else None
+            ),
+            # Cells flown towards tasks later taken away, as a share of all flying.
+            "wasted_distance_share": (
+                round(state.wasted_distance / total_distance, 6) if total_distance else None
+            ),
             "bundle_appends": state.bundle_appends,
             "bundle_promotions": state.bundle_promotions,
             **trust_summary(state),

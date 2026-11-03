@@ -89,7 +89,10 @@ Order matters and is deliberate:
    settled: higher bid keeps it); each component pools what its members believe is open
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011). `tick()` is `begin_tick()` (1–2a), this step,
-   then `finish_tick()` (2c–8); the RL env calls the same three pieces so it can stop here
+   then `finish_tick()` (2b2–8); the RL env calls the same three pieces so it can stop here
+2b2. **Re-auction** (ADR 0019, `reauction` only) — if a task completed since the last auction,
+   every drone flying to unstarted work releases it, before reservations; after the auction (3a)
+   a drone that won its own task back keeps its original claim, and only real changes count as churn
 2c. **Reservations** (ADR 0014, off by default) — each drone, in id order, rolls its
    (cell, slot) claims forward over the window, plus a one-cell halo around them
    (`reservations.halo`, the default since Finding 38); a route that now clashes with a claim it can
@@ -102,6 +105,9 @@ Order matters and is deliberate:
    (a routine award that would eat into the reserve is refused; urgent work never is)
 3b. **Preempt** — if on, an urgent task nobody idle took may pull the nearest drone off
    routine work; sortie floor first, the routine task reopened. Only a drone that knows the task
+3b2. **Switch** (ADR 0019, `opportunism` only) — a task newly open since the last step (and
+   not taken by an idle drone) is offered to drones flying to routine work; one switches if it
+   bids better by `commitment.switch_margin`. Floor first, urgent work never dropped, largest gain first
 3c. **Comms views** — drones ground hears leave the tick knowing its ledger, this tick's awards included
 4. **Replan** — anyone whose `grid_rev_seen` is stale, or whose path is invalid
    (repositioning drones included)
