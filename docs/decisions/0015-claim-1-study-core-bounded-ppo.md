@@ -55,6 +55,16 @@ function fixed while commitment varies, so the gain can be split between
 commitment and scoring, across load, energy and comms regimes. No decision below
 changes. Prior work is in `docs/paper/literature-review.md` §1a.
 
+*Updated 2026-11-03 (ADR 0019, Findings 43–44).* With the published
+strategies in the same simulator, preemption alone is the best rule only under
+saturation. With slack, re-auctioning after every completion wins by ~17–30%.
+**Preemption plus re-auctioning** beats both, and firm commitment by 18–23%, in
+every regime (confirmed on fresh seeds). So contribution 1 is now "commitment
+dominates scoring, and the best commitment rule is two-sided", not "urgency-gated
+preemption". PPO's question (§2) was posed over reserve × preempt. A rule that
+wins in every regime leaves no regime switch to learn, which agrees with Finding
+33's null result.
+
 ### 2. PPO answers one bounded question
 
 *Can a learned commitment policy recover the remaining headroom, without being

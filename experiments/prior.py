@@ -19,7 +19,8 @@ anomaly response and mean latency. Drone-state time shares come from each
 run's `ticks.csv`, because a large energy-scarce effect has been an operational
 defect before (CLAUDE.md, Findings 10-11 and 19).
 
-    python experiments/prior.py
+    python experiments/prior.py            # H1-H4 on seeds 1-20
+    python experiments/prior.py --confirm  # H5 on seeds 21-40 (Finding 44)
 """
 
 from __future__ import annotations
@@ -279,13 +280,51 @@ def figure_shares(shares: dict[str, dict[str, float]], out: Path) -> None:
     _save(fig, out, "prior_decomposition")
 
 
+def confirm(df: pd.DataFrame) -> tuple[list[str], bool]:
+    """H5 (Finding 44, pre-registered before seeds 21-40 ran), on those seeds only."""
+    combo, rea = "urgency+preempt_reauction", "urgency+reauction"
+    lines = ["## H5 confirmation: `urgency+preempt_reauction`, seeds 21-40 "
+             "(composite, * p < 0.05)", "",
+             "| Regime | n | vs preempt | vs reauction | vs firm urgency |",
+             "|---|---|---|---|---|"]
+    a_ok = b_ok = True
+    for regime in REGIMES:
+        vp = composite(df, regime, combo, REF)
+        vr = composite(df, regime, combo, rea)
+        vf = composite(df, regime, combo, "urgency")
+        a_ok &= vp["pct"] < 0 and vp["p"] < ALPHA
+        if regime in ("anomaly", "anomaly_sparse"):
+            b_ok &= vr["pct"] < 0 and vr["p"] < ALPHA
+        else:
+            b_ok &= vr["pct"] <= 2.0
+        lines.append(f"| {regime} | {vp['n']} | {fmt(vp)} | {fmt(vr)} | {fmt(vf)} |")
+    grounded = float(df["drones_grounded"].fillna(0).sum())
+    c_ok = grounded == 0
+    lines += ["",
+              f"**H5a {'passes' if a_ok else 'FAILS'}** (beats preempt in all four regimes).",
+              f"**H5b {'passes' if b_ok else 'FAILS'}** (beats reauction under load, within 2% "
+              "with slack).",
+              f"**H5c {'passes' if c_ok else 'FAILS'}** ({grounded:.0f} drones grounded).", ""]
+    return lines, a_ok and b_ok and c_ok
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", type=Path, default=Path("data/runs/prior_commitment"))
     parser.add_argument("--spread", type=Path, default=Path("data/runs/value_spread"))
+    parser.add_argument("--confirm", action="store_true", help="H5 on seeds 21-40 only")
     args = parser.parse_args()
 
     df = load(args.runs)
+    if args.confirm:
+        lines, _ = confirm(df[df.seed > 20])
+        text = "\n".join(["# Finding 44 confirmation", ""] + lines)
+        (args.runs / "confirm_report.md").write_text(text, encoding="utf-8")
+        _print(text)
+        return
+    # The pre-registered campaign is seeds 1-20; later seeds exist only for H5's
+    # policies and would unbalance the factorial.
+    df = df[df.seed <= 20]
     lines = ["# ADR 0019 readout", ""]
     l12, ok1, ok2 = h1_h2(df)
     l3, ok3, shares = h3(df)

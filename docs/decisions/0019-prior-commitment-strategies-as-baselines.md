@@ -227,3 +227,26 @@ Then campaign `value_spread/` (`experiments/configs/value_spread.yaml`): *w* ∈
   also delays tasks, so it confounds spread with latency.
 - **Run the gate's hypotheses on 2 seeds.** No: the gate checks mechanism only.
   Findings 10–11 were inflated by trusting scratch effects.
+
+## Outcome (2026-11-03)
+
+Campaigns `prior_commitment/` (720 runs, then 80 + 320 more) and
+`value_spread/` (640). Findings 42 (gate), 43 (H1–H4), 44 (H5, confirmed on
+fresh seeds). Readout: `experiments/prior.py`.
+
+- **H1 fails, H2 fails.** Re-auctioning beats preemption by 17% on anomaly
+  response in both slack regimes; preemption wins under saturation. Neither
+  weaker mode costs latency or energy: churn rises, cost does not.
+- **H3 passes (4/4), H4 passes.** Commitment dominates scoring where anything
+  matters (75% / 71% of composite variance under load). Spreading task value
+  does not let scoring catch up; `fixed` gets worse as values spread.
+- **New, H5 (pre-registered after the exploratory run, confirmed on seeds
+  21–40):** `preempt_reauction` (both at once) beats each half alone and firm
+  commitment by 18–23% in every regime.
+- **For the paper:** the pre-registered sentence ("preempt gets weak
+  commitment's benefit without its churn") is false and is not used. The
+  result is better than that: the best rule is two-sided, and the
+  regime-dependence Matarić et al. (2003) found disappears once the two
+  mechanisms are combined. Claim 1 is restated in Finding 44.
+- **For ADR 0015:** a learned regime switch over {reserve, preempt} has nothing
+  left to learn here. One fixed rule wins everywhere. Recorded there.
