@@ -17,7 +17,7 @@ The project's main result so far is that **commitment matters far more than
 scoring**: how a drone values a task barely changes outcomes once a simple
 rule prices urgency, but *whether* it takes routine work, and whether it may
 drop routine work for an urgent alert, changes anomaly response by 10–30%
-(`docs/paper/notes.md`, Finding 18). The learned policy therefore decides the
+(Finding 18). The learned policy therefore decides the
 fleet's commitment settings — how many drones to hold in reserve, and whether
 preemption is on — from load and energy signals (ADR 0011).
 
@@ -70,7 +70,7 @@ and renders on a Leaflet map with live bid explainability. The experiment
 harness runs campaigns across bid, idle and commitment policies and emits the
 comparison table, significance tests and figures.
 
-Results so far (`docs/paper/notes.md`, Findings 1–38): no bid formula beats
+Results so far (Findings 1–38): no bid formula beats
 nearest-task while every task has the same value; once anomalies make value
 heterogeneous, a one-line urgency rule reaches the scoring ceiling; and letting
 a drone drop routine work for an urgent alert (preemption) then cuts anomaly
@@ -112,10 +112,10 @@ data/runs/          experiment output (gitignored; regenerate from a config)
 
 | | |
 |---|---|
-| `PROGRESS.md` | **start here** — current state, what's next, timeline. Temporary. |
 | `docs/architecture.md` | module map, tick loop, hard invariants, stub list |
 | `docs/roadmap.md` | phases, current status, deferred-item tracker |
 | `docs/experiments.md` | how to run a campaign and read its output |
-| `docs/paper/notes.md` | results, with every number traced to a run |
 | `docs/decisions/` | ADRs — why things are the way they are |
-| `Initial-Plan.md` | frozen original design document |
+
+Research notes (the numbered Findings cited in the ADRs and code comments, the literature
+review, paper planning) are kept outside the repository.

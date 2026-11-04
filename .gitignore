@@ -50,3 +50,10 @@ CLAUDE.local.md
 
 # Local only
 Minor_templates/
+
+# Research and working notes -- local only. The repo holds the project and the
+# docs that support it (architecture, ADRs, roadmap, experiments); literature,
+# findings write-ups, paper planning and session checklists stay on this machine.
+docs/paper/
+PROGRESS.md
+Initial-Plan.md
