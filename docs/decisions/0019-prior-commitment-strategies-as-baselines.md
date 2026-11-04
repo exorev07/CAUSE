@@ -241,12 +241,15 @@ fresh seeds). Readout: `experiments/prior.py`.
   matters (75% / 71% of composite variance under load). Spreading task value
   does not let scoring catch up; `fixed` gets worse as values spread.
 - **New, H5 (pre-registered after the exploratory run, confirmed on seeds
-  21–40):** `preempt_reauction` (both at once) beats each half alone and firm
-  commitment by 18–23% in every regime.
+  21–40):** `preempt_reauction` (both at once) beats firm commitment by 18–23% in
+  every regime and preemption alone everywhere; it beats re-auctioning alone
+  under load and matches it (within 0.1%) with slack. (Wording corrected
+  2026-11-04: "beats each half alone" overstated the slack regimes.)
 - **For the paper:** the pre-registered sentence ("preempt gets weak
   commitment's benefit without its churn") is false and is not used. The
-  result is better than that: the best rule is two-sided, and the
-  regime-dependence Matarić et al. (2003) found disappears once the two
-  mechanisms are combined. Claim 1 is restated in Finding 44.
+  result is better than that: the best rule is two-sided, and within
+  the regimes tested no regime switch is needed once the two mechanisms are
+  combined (do not generalise this to "the regime-dependence Matarić et al.
+  2003 found disappears": their regime axis was sensor noise, not tested here). Claim 1 is restated in Finding 44.
 - **For ADR 0015:** a learned regime switch over {reserve, preempt} has nothing
   left to learn here. One fixed rule wins everywhere. Recorded there.

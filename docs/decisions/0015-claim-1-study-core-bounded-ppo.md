@@ -58,8 +58,9 @@ changes. Prior work is in `docs/paper/literature-review.md` §1a.
 *Updated 2026-11-03 (ADR 0019, Findings 43–44).* With the published
 strategies in the same simulator, preemption alone is the best rule only under
 saturation. With slack, re-auctioning after every completion wins by ~17–30%.
-**Preemption plus re-auctioning** beats both, and firm commitment by 18–23%, in
-every regime (confirmed on fresh seeds). So contribution 1 is now "commitment
+**Preemption plus re-auctioning** beats firm commitment by 18–23% in every
+regime, beats preemption alone everywhere, and beats re-auctioning alone under
+load while matching it (within 0.1%) with slack (confirmed on fresh seeds). So contribution 1 is now "commitment
 dominates scoring, and the best commitment rule is two-sided", not "urgency-gated
 preemption". PPO's question (§2) was posed over reserve × preempt. A rule that
 wins in every regime leaves no regime switch to learn, which agrees with Finding
