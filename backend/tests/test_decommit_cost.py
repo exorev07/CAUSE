@@ -46,6 +46,11 @@ class HoldSpy(Simulation):
         super().__init__(*args, **kwargs)
         self.held_moves: list[str] = []
         self.held_seen = 0
+        self.holds = 0
+
+    def _hold(self, drone) -> None:
+        self.holds += 1
+        super()._hold(drone)
 
     def _step_movement(self, dt: float) -> None:
         tick = self.state.tick
@@ -82,7 +87,9 @@ def test_charged_once_per_reallocation_and_held_drones_stay_put(policy) -> None:
     sim.run(1500)
     assert sim.state.reallocations > 0
     # Only counted reallocations are charged: winning your own task back is free.
-    assert sim.state.decommit_held_ticks == k * sim.state.reallocations
+    # A re-hold inside a hold only extends it, so the total can fall short of k each.
+    assert sim.holds == sim.state.reallocations
+    assert 0 < sim.state.decommit_held_ticks <= k * sim.state.reallocations
     assert summary_of(sim)["decommit_held_ticks"] == sim.state.decommit_held_ticks
     assert sim.held_seen > 0
     assert sim.held_moves == []

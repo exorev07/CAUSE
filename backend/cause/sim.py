@@ -1449,8 +1449,10 @@ class Simulation:
     def _hold(self, drone: Drone) -> None:
         """Charge a decommit's cost: the drone holds still for k ticks, this one included."""
         if self.decommit_cost:
-            drone.held_until = self.state.tick + self.decommit_cost
-            self.state.decommit_held_ticks += self.decommit_cost
+            until = self.state.tick + self.decommit_cost
+            # A re-hold only extends the hold; overlapping ticks are counted once.
+            self.state.decommit_held_ticks += until - max(drone.held_until, self.state.tick)
+            drone.held_until = until
 
     def _step_reauction(self) -> dict[str, _Held]:
         """After any completion, reopen every unstarted assignment (ADR 0019 §A).
