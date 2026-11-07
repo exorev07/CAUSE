@@ -129,6 +129,13 @@ class BidPolicy(Protocol):
     Implementations must be deterministic given a BidContext (inference only --
     no exploration noise at simulation time), because a run has to reproduce
     exactly from its seed.
+
+    Optional: a class attribute `route_monotone = True` promises the score
+    never rises when `path_cost`, `path_length` or `sortie_energy` rises, all
+    else equal. The greedy auction then prices a bid on the octile lower bound
+    first and runs A* only where the result could matter (`resolve_lazy`); the
+    awards are identical. Not part of the protocol, so a policy without it (the
+    hash baseline, anything learned) is simply priced in full.
     """
 
     name: str

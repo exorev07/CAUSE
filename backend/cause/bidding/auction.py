@@ -16,7 +16,10 @@ skipping it for floor-rejected candidates is also the fast path.
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -82,6 +85,100 @@ def resolve(bids: Iterable[Bid]) -> list[Award]:
         awards.append(_award(bid, runner_up))
 
     return awards
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A (drone, task) pair the floor admitted, priced only as far as an upper bound.
+
+    `bound` must be at least the value `evaluate` would return for it (the
+    policy scored on the octile lower bound of the route, `Simulation._bound`).
+    """
+
+    bound: float
+    task_id: str
+    drone_id: str
+    handle: Any = None
+
+
+def resolve_lazy(
+    candidates: Iterable[Candidate], evaluate: Callable[[Candidate], Bid | None]
+) -> tuple[list[Award], list[Bid]]:
+    """`resolve` without pricing bids that cannot change its answer (roadmap item 15).
+
+    Exactly `resolve(all bids)`, awards, order and runner-ups included, while
+    calling `evaluate` (A*, then the policy) only on candidates that might win
+    or be a winner's runner-up. A re-auction re-prices every released drone
+    against every open task, most of which it could never win, and A* was 98%
+    of a saturated re-auction run.
+
+    Why it is exact: one heap holds bounds and exact bids under `_rank`'s key,
+    and a bound is never below the bid it stands for, so an exact bid reaches
+    the top only after every bid ranked above it has been priced and popped.
+    The exact bids therefore come out in `_rank` order. An entry is dropped
+    unpriced only once it can neither be awarded (its drone or task is taken)
+    nor be its task's first or second bid while that task can still be awarded;
+    claims only grow, so a dropped entry could never have mattered later.
+
+    Returns the awards and every bid priced, for callers that count bidders.
+    """
+    heap: list[tuple[float, str, str, bool, Any]] = []
+    pending: dict[str, set[str]] = {}  # drone -> tasks it still has an entry for
+    live: dict[str, int] = {}  # task -> entries from drones not yet claimed
+    for c in candidates:
+        if c.bound == -np.inf:
+            continue  # the bid could only be -inf, which no auction keeps
+        bound = np.inf if c.bound != c.bound else c.bound  # NaN: price it first
+        heap.append((-bound, c.task_id, c.drone_id, False, c))
+        pending.setdefault(c.drone_id, set()).add(c.task_id)
+        live[c.task_id] = live.get(c.task_id, 0) + 1
+    heapq.heapify(heap)
+
+    claimed_drones: set[str] = set()
+    claimed_tasks: set[str] = set()
+    seen: dict[str, int] = {}  # task -> exact bids popped, up to its runner-up
+    runner_up: dict[str, Bid] = {}
+    won: list[Bid] = []
+    priced: list[Bid] = []
+
+    while heap:
+        _, task_id, drone_id, exact, item = heapq.heappop(heap)
+        drone_free = drone_id not in claimed_drones
+        pending[drone_id].discard(task_id)
+        if drone_free:
+            live[task_id] -= 1
+        task_free = task_id not in claimed_tasks
+        if not (drone_free and task_free) and (
+            seen.get(task_id, 0) >= 2 or (task_free and live[task_id] == 0)
+        ):
+            continue
+
+        if not exact:
+            bid = evaluate(item)
+            if bid is None or not bid.feasible:
+                continue
+            if bid.value > item.bound:
+                # Not a tolerance question: one such bid breaks the ranking.
+                raise ValueError(f"bid {bid.value!r} above its bound {item.bound!r}")
+            priced.append(bid)
+            heapq.heappush(heap, (-bid.value, task_id, drone_id, True, bid))
+            pending[drone_id].add(task_id)
+            if drone_free:
+                live[task_id] += 1
+            continue
+
+        count = seen.get(task_id, 0) + 1
+        seen[task_id] = count
+        if count == 2:
+            runner_up[task_id] = item
+        if drone_free and task_free:
+            claimed_drones.add(drone_id)
+            claimed_tasks.add(task_id)
+            won.append(item)
+            for other in pending[drone_id]:
+                live[other] -= 1
+
+    return [_award(bid, runner_up) for bid in won], priced
 
 
 def resolve_optimal(bids: Iterable[Bid]) -> list[Award]:

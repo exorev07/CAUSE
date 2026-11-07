@@ -63,7 +63,7 @@ from .config import AuctionConfig, SimConfig
 from .grid import Grid, ReservationTable, Vertical
 from .metrics import MetricsLogger
 from .planner import Path as Route
-from .planner import PathPlanner, route_slots
+from .planner import PathPlanner, octile_distance, route_slots
 from .separation import SeparationTracker, is_airborne
 from .types import (
     Asset,
@@ -919,6 +919,15 @@ class Simulation:
         `committed` (battery) describe that end. For a free drone they are its
         cell and zero, `obs is floor_obs`, and this is the greedy bid exactly.
         """
+        view = self._admit(drone, task, floor_obs, topping_up)
+        if view is None:
+            return None
+        return self._route_bid(drone, task, view, obs, start, lead_ticks, committed)
+
+    def _admit(
+        self, drone: Drone, task: Task, floor_obs: Observation, topping_up: bool
+    ) -> TaskView | None:
+        """The checks before any route is planned; the task's view if all pass."""
         if drone.id in task.exclude_drones:
             return None  # a cross-check needs an independent inspector
         # Charging discipline: a drone still topping up bids on urgent work
@@ -932,7 +941,44 @@ class Simulation:
         # so it cannot learn to override it.
         if not self.safety.check(floor_obs, view).allowed:
             return None
+        return view
 
+    def _bound(self, drone: Drone, task: Task, view: TaskView, obs: Observation) -> float | None:
+        """An upper bound on a free drone's bid, without A* (`resolve_lazy`).
+
+        No route is shorter than the octile distance, so a `route_monotone`
+        policy scored on it can only bid lower once the real route is known.
+        The slack covers summation order: a route's cost is summed step by
+        step, the distance in one expression, and the two can differ in the
+        last bits. None when even that route fails the sortie floor, so the
+        real one would too.
+        """
+        start, goal = drone.cell, task.cell
+        cost = max(0.0, octile_distance(start, goal) - 1e-6)
+        energy = self.safety.sortie_energy(cost, task.inspection_duration)
+        if not self.safety.check_sortie(drone.battery, energy).allowed:
+            return None
+        ctx = BidContext(
+            observation=obs,
+            task=view,
+            path_cost=cost,
+            path_length=max(abs(start[0] - goal[0]), abs(start[1] - goal[1])),
+            reachable=True,
+            sortie_energy=energy,
+        )
+        return self.policy.score(ctx)[0]
+
+    def _route_bid(
+        self,
+        drone: Drone,
+        task: Task,
+        view: TaskView,
+        obs: Observation,
+        start: Cell,
+        lead_ticks: float = 0.0,
+        committed: float = 0.0,
+    ) -> Bid | None:
+        """The rest of `_price`, for a candidate `_admit` passed: planner, then policy."""
         path = self.planner.plan(start, task.cell)
         if path is None:
             return None
@@ -971,7 +1017,11 @@ class Simulation:
     ) -> list[Award]:
         if not open_tasks or not candidates:
             return []
+        # Greedy with a route-monotone policy prices lazily: same awards, a
+        # fraction of the A* searches (`resolve_lazy`, roadmap item 15).
+        lazy = self.resolve is auction.resolve and getattr(self.policy, "route_monotone", False)
         bids: list[Bid] = []
+        pairs: list[auction.Candidate] = []
         for drone in candidates:
             heard, open_count = self._comms_view(drone)
             obs = build_observation(self.state, drone, self.grid.revision, heard, open_count)
@@ -979,20 +1029,41 @@ class Simulation:
             if drone.in_service_until is not None:
                 continue  # withdrawn for servicing (ADR 0012)
             for task in open_tasks:
-                bid = self._price(drone, task, obs, obs, drone.cell, topping_up)
-                if bid is not None:
-                    bids.append(bid)
+                if not lazy:
+                    bid = self._price(drone, task, obs, obs, drone.cell, topping_up)
+                    if bid is not None:
+                        bids.append(bid)
+                    continue
+                view = self._admit(drone, task, obs, topping_up)
+                if view is None:
+                    continue
+                bound = self._bound(drone, task, view, obs)
+                if bound is not None:
+                    handle = (drone, task, view, obs)
+                    pairs.append(auction.Candidate(bound, task.id, drone.id, handle))
 
-        awards = self.resolve(bids)
-        for award in awards:
-            self._assign(award)
+        def evaluate(c: auction.Candidate) -> Bid | None:
+            drone, task, view, obs = c.handle
+            return self._route_bid(drone, task, view, obs, drone.cell)
+
+        if lazy:
+            awards, bids = auction.resolve_lazy(pairs, evaluate)
+        else:
+            awards = self.resolve(bids)
 
         if self.topology is not None:
             # Request-response traffic: each bidder floods its bid vector, each
             # award is flooded back (ADR 0013 §8).
             cost = self.topology.broadcast_cost(candidates[0].id)
             bidders = {b.drone_id for b in bids}
+            # Lazy pricing skips bids; a drone still bids if any of its would stand.
+            for c in pairs:
+                if c.drone_id not in bidders and evaluate(c) is not None:
+                    bidders.add(c.drone_id)
             self.state.comms_tx["request"] += cost * (len(bidders) + len(awards))
+
+        for award in awards:
+            self._assign(award)
         return awards
 
     def _bundle_round(

@@ -8,6 +8,9 @@ These tests check the architecture, not just the output.
 
 from __future__ import annotations
 
+import random
+
+import pytest
 from cause.bidding import auction
 from cause.bidding.fixed import FixedFormulaBidPolicy
 from cause.bidding.policy import BidContext, BidPolicy, Observation, TaskView
@@ -301,3 +304,63 @@ def test_components_are_always_populated() -> None:
 
 def test_fixed_policy_satisfies_the_protocol() -> None:
     assert isinstance(FixedFormulaBidPolicy(BidWeights()), BidPolicy)
+
+
+# --------------------------------------------------------------------------- #
+# Lazy pricing (roadmap item 15): an exact speed-up, so equality is the test
+# --------------------------------------------------------------------------- #
+
+
+def _lazy_case(rng: random.Random) -> tuple[list[auction.Candidate], dict[tuple[str, str], Bid]]:
+    """Random drones x tasks, values on a coarse grid so ties are common."""
+    drones = [f"d-{i:02d}" for i in range(rng.randint(1, 7))]
+    tasks = [f"task-{j:05d}" for j in range(rng.randint(1, 12))]
+    candidates: list[auction.Candidate] = []
+    bids: dict[tuple[str, str], Bid] = {}
+    for d in drones:
+        for t in tasks:
+            if rng.random() < 0.15:
+                continue  # refused by the floor: never a candidate
+            value = rng.randint(-8, 0) / 4.0
+            bound = value + rng.choice([0.0, 0.0, 0.25, rng.random() * 3])
+            candidates.append(auction.Candidate(bound, t, d, (d, t)))
+            if rng.random() < 0.85:  # otherwise A* finds no route
+                bids[(d, t)] = Bid(
+                    drone_id=d, task_id=t, value=value, components={"v": value}, path_cost=0.0
+                )
+    return candidates, bids
+
+
+def test_lazy_resolve_matches_greedy_exactly() -> None:
+    """Same awards, in the same order, with the same runner-ups, on 2000 random rounds."""
+    rng = random.Random(7)
+    for _ in range(2000):
+        candidates, bids = _lazy_case(rng)
+        lazy, priced = auction.resolve_lazy(candidates, lambda c, bids=bids: bids.get(c.handle))
+        assert lazy == auction.resolve(bids.values())
+        assert all(bids[(b.drone_id, b.task_id)] is b for b in priced)
+
+
+def test_lazy_resolve_skips_bids_that_cannot_matter() -> None:
+    """One drone, two tasks: the far task's bound loses outright, so it is never priced."""
+    near = Bid(drone_id="d-00", task_id="task-00001", value=-0.1, components={}, path_cost=0.0)
+    asked: list[str] = []
+
+    def evaluate(c: auction.Candidate) -> Bid | None:
+        asked.append(c.task_id)
+        return near if c.task_id == "task-00001" else None
+
+    candidates = [
+        auction.Candidate(-0.05, "task-00001", "d-00"),
+        auction.Candidate(-0.9, "task-00002", "d-00"),
+    ]
+    awards, _ = auction.resolve_lazy(candidates, evaluate)
+    assert [a.task_id for a in awards] == ["task-00001"]
+    assert asked == ["task-00001"]
+
+
+def test_lazy_resolve_refuses_a_bound_below_its_bid() -> None:
+    bid = Bid(drone_id="d-00", task_id="task-00001", value=0.5, components={}, path_cost=0.0)
+    with pytest.raises(ValueError, match="above its bound"):
+        auction.resolve_lazy([auction.Candidate(0.4, "task-00001", "d-00")], lambda c: bid)
+

@@ -19,6 +19,7 @@ from cause.bidding.commitment import (
     PreemptReauctionPolicy,
     ReauctionPolicy,
 )
+from cause.bidding.policy import BidContext, BidPolicy
 from cause.config import AnomalyConfig, SimConfig
 from cause.sim import (
     Simulation,
@@ -265,3 +266,40 @@ def test_preempt_reauction_does_both() -> None:
         assert_consistent(sim)
     assert sim.state.preemptions > 0
     assert sim.state.reallocations > sim.state.preemptions
+
+
+# -- lazy pricing (roadmap item 15) ------------------------------------------
+
+
+class _PricedInFull:
+    """The same scores without `route_monotone`, so every bid goes through A*."""
+
+    def __init__(self, inner: BidPolicy) -> None:
+        self.inner = inner
+        self.name = inner.name
+
+    def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
+        return self.inner.score(ctx)
+
+
+@pytest.mark.parametrize("bid_name", ["urgency", "fixed"])
+def test_lazy_pricing_changes_nothing_under_reauction(bid_name: str) -> None:
+    """Re-auction is where lazy pricing saves the most, so check it there, end to end.
+
+    Pricing every bid in full (`route_monotone` off) must end in the same world:
+    every summary number, every award and the same planner answers.
+    """
+    config = loaded()
+    runs = []
+    for lazy in (True, False):
+        policy = build_policy(bid_name, config)
+        if not lazy:
+            policy = _PricedInFull(policy)
+        sim = Simulation(config, policy=policy, commitment_policy=PreemptReauctionPolicy())
+        awards: list = []
+        for _ in range(400):
+            sim.tick()
+            awards.extend(sim.state.last_awards)
+        runs.append((summary_of(sim), awards))
+    assert runs[0] == runs[1]
+    assert runs[0][1]  # the run awarded work, so the comparison means something

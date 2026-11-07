@@ -37,6 +37,11 @@ class FixedFormulaBidPolicy:
     def __init__(self, weights: BidWeights) -> None:
         self.weights = weights
 
+    @property
+    def route_monotone(self) -> bool:
+        """Whether resolve_lazy may bound it: a negative weight would reward a longer route."""
+        return self.weights.path_cost >= 0 and self.weights.battery >= 0
+
     def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
         w = self.weights
         obs = ctx.observation
@@ -91,6 +96,7 @@ class UrgencyBidPolicy:
     """
 
     name = "urgency"
+    route_monotone = True  # resolve_lazy may bound it on the octile distance
 
     def __init__(self, threshold: float, weight: float = 1.0, trust_weight: float = 0.5) -> None:
         self.threshold = threshold
@@ -121,6 +127,7 @@ class NearestTaskBidPolicy:
     """
 
     name = "nearest"
+    route_monotone = True  # resolve_lazy may bound it on the octile distance
 
     def score(self, ctx: BidContext) -> tuple[float, dict[str, float]]:
         if not ctx.reachable:
