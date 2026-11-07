@@ -14,6 +14,7 @@ import pytest
 from cause.bidding.commitment import (
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionKeepPolicy,
     PreemptReauctionPolicy,
     ReauctionPolicy,
 )
@@ -114,3 +115,45 @@ def test_cost_slows_preemption_down() -> None:
         return summary_of(sim)["weighted_anomaly_response_ticks"]
 
     assert response(80) > response(0)
+
+
+# -- the keep-urgent follow-up (Finding 47) -----------------------------------
+
+
+class UrgentReleaseSpy(Simulation):
+    """Counts drones a re-auction took off urgent work."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.urgent_released = 0
+
+    def _step_reauction(self):
+        released = super()._step_reauction()
+        for held in released.values():
+            task = self.state.tasks.get(held.task_id)
+            if task is not None and self._is_urgent(task):
+                self.urgent_released += 1
+        return released
+
+
+def test_keep_mode_never_reauctions_urgent_work() -> None:
+    def urgent_released(policy) -> int:
+        config = loaded(20)
+        sim = UrgentReleaseSpy(config, policy=build_policy("urgency", config),
+                               commitment_policy=policy)
+        sim.run(1500)
+        assert sim.state.reallocations > 0
+        return sim.urgent_released
+
+    assert urgent_released(PreemptReauctionPolicy()) > 0  # the loop Finding 47 found
+    assert urgent_released(PreemptReauctionKeepPolicy()) == 0
+
+
+def test_keep_mode_is_otherwise_the_two_sided_rule() -> None:
+    keep = PreemptReauctionKeepPolicy().decide(None)  # type: ignore[arg-type]
+    base = PreemptReauctionPolicy().decide(None)  # type: ignore[arg-type]
+    assert base.reauction_urgent is True
+    assert replace(keep, reauction_urgent=True) == base
+    config = replace(SimConfig(seed=1), auction=replace(SimConfig().auction, resolver="cbba"))
+    with pytest.raises(ValueError, match="ADR 0019"):
+        Simulation(config, commitment_policy=PreemptReauctionKeepPolicy())

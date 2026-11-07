@@ -41,6 +41,9 @@ class Commitment:
     # (opportunism, Østergaard et al. 2001). None means off.
     reauction: bool = False
     switch_margin: float | None = None
+    # Whether a re-auction may reopen a claim on urgent work. True is ADR 0019's
+    # rule; False keeps it, as preemption and switching always have (Finding 47).
+    reauction_urgent: bool = True
 
 
 # No reserve, no preemption: the behaviour every result before ADR 0011 used.
@@ -141,6 +144,22 @@ class PreemptReauctionPolicy:
 
     def decide(self, ctx: CommitmentContext) -> Commitment:
         return Commitment(preempt=True, reauction=True)
+
+
+class PreemptReauctionKeepPolicy:
+    """`preempt_reauction`, but a re-auction never reopens urgent work.
+
+    Finding 47: once a decommit costs time, re-auction takes back the urgent
+    claims preemption has just made (the preempted drone is held, so it loses
+    the next round) and preemption pulls another drone, a churn loop. Urgent
+    work is never dropped by preemption or switching; this applies the same rule
+    to re-auction. A new mode, so `preempt_reauction` (Findings 43-46) is unchanged.
+    """
+
+    name = "preempt_reauction_keep"
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return Commitment(preempt=True, reauction=True, reauction_urgent=False)
 
 
 class OpportunismPolicy:

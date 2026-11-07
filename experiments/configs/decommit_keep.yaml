@@ -1,0 +1,48 @@
+# Follow-up to Finding 47 (roadmap item 18): does keeping urgent claims out of re-auction break
+# the two-sided rule's churn loop under decommitment cost?
+#
+#   python experiments/run_experiment.py --config experiments/configs/decommit_keep.yaml --jobs 8
+#   python experiments/decommit.py
+#
+# `preempt_reauction_keep` is `preempt_reauction` except that a re-auction never reopens a claim
+# on urgent work (`Commitment.reauction_urgent = False`), the rule preemption and switching
+# already follow. Same 14 scenarios as `decommit_cost.yaml` (k = 0-160 held ticks per decommit,
+# `anomaly` / `anomaly_spare`); only the new mode is run here, and the readout pairs it by seed
+# with the references in `data/runs/decommit_cost/`. Composite as there (Finding 33's).
+#
+# Pre-registered 2026-11-07, after Finding 47 and before any run of this mode:
+#
+#   H10a  at k = 0 it beats firm `urgency` on the composite (mean < 0, p < 0.05) in both regimes.
+#   H10b  at k = 0 it costs little against `preempt_reauction`: composite mean vs it < +2% in
+#         both regimes (the rule Findings 43-46 measured is not given up for nothing).
+#   H10c  the loop is gone: in `anomaly` its reallocations per task at k = 40 are <= 1.5x its
+#         own at k = 0 (preempt_reauction: 6.9x).
+#   H10d  in `anomaly` it beats `preempt_reauction` (mean < 0, p < 0.05) at every k >= 10.
+#   H10e  k* vs firm (the smallest k at which it no longer beats firm) is >= preempt_reauction's
+#         in both regimes and > in `anomaly`.
+#
+# Reported but not hypothesised: vs `preempt` and `reauction` at every k, and the best mode at
+# each (regime, k) with the new mode included.
+
+name: decommit_keep
+policies: [urgency+preempt_reauction_keep]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_k5:         {base: anomaly, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_k10:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_k20:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_k40:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_k80:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_k160:       {base: anomaly, overrides: {commitment.decommit_cost_ticks: 160}}
+  anomaly_spare_k5:   {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_spare_k10:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_spare_k20:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_spare_k40:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_spare_k80:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_spare_k160: {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 160}}
+
+scenarios: [anomaly, anomaly_k5, anomaly_k10, anomaly_k20, anomaly_k40, anomaly_k80, anomaly_k160,
+            anomaly_spare, anomaly_spare_k5, anomaly_spare_k10, anomaly_spare_k20,
+            anomaly_spare_k40, anomaly_spare_k80, anomaly_spare_k160]

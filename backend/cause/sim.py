@@ -44,6 +44,7 @@ from .bidding.commitment import (
     NoCommitmentPolicy,
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionKeepPolicy,
     PreemptReauctionPolicy,
     PreemptReservePolicy,
     ReauctionPolicy,
@@ -117,11 +118,15 @@ COMMITMENT_POLICIES: dict[str, type] = {
     "opportunism": OpportunismPolicy,
     # Both ends of Finding 43 at once (exploratory).
     "preempt_reauction": PreemptReauctionPolicy,
+    # The same, but re-auction keeps urgent claims (Finding 47 follow-up).
+    "preempt_reauction_keep": PreemptReauctionKeepPolicy,
 }
 
 # Commitment modes that refuse bundles (ADR 0019 §A): their release and switch
 # steps assume one view of every assignment, and a bundle tail is a second one.
-_NO_BUNDLE_COMMITMENT = (ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy)
+_NO_BUNDLE_COMMITMENT = (
+    ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy, PreemptReauctionKeepPolicy
+)
 # Re-auction runs per comms component (ADR 0020); opportunism's announcements
 # still come from ground's ledger, so it alone refuses comms.
 _NO_COMMS_COMMITMENT = (OpportunismPolicy,)
@@ -1483,6 +1488,8 @@ class Simulation:
             idx = 0 if topo is None else topo.index.get(drone.id)
             if task is None or idx not in heard:
                 continue
+            if not self.commitment.reauction_urgent and self._is_urgent(task):
+                continue  # urgent work is kept, as preemption and switching keep it
             if idx == 0:
                 if task.status != TaskStatus.ASSIGNED:
                     continue  # work already under way is never dropped
