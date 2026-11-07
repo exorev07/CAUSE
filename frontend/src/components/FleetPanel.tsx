@@ -9,8 +9,11 @@
 import { useEffect, useRef } from 'react';
 import type { AwardFrame, DroneFrame, MaintenanceStateName, StateFrame } from '../types';
 import { batteryColor, STATE_COLORS } from '../lib/colors';
+import { Chevron, Collapse } from './Collapse';
 
 interface Props {
+  open: boolean;
+  onToggle: () => void;
   state: StateFrame;
   /** Each drone's most recent award, held across frames by the socket hook. */
   lastAwards: Map<string, AwardFrame>;
@@ -105,10 +108,15 @@ function DroneRow({
   const tColor = trustColor(drone.trust, trustAlertThreshold);
 
   // Selecting from the map can pick a drone scrolled out of the list, and the
-  // detail card opens below the row; bring both into view.
+  // detail card opens below the row; bring both into view once it has unfolded.
   const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (selected) rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!selected) return;
+    const t = setTimeout(
+      () => rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      260,
+    );
+    return () => clearTimeout(t);
   }, [selected]);
 
   return (
@@ -151,7 +159,7 @@ function DroneRow({
         <span className="drone-done" title="tasks completed">{drone.tasks_completed}</span>
       </button>
 
-      {selected && (
+      <Collapse open={selected}>
         <div className="drone-detail">
           <dl>
             <dt>task</dt>
@@ -187,12 +195,14 @@ function DroneRow({
           </dl>
           {award && <BidBreakdown award={award} />}
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }
 
 export function FleetPanel({
+  open,
+  onToggle,
   state,
   lastAwards,
   selectedDrone,
@@ -209,33 +219,37 @@ export function FleetPanel({
   };
 
   return (
-    <section className="panel panel-fleet">
-      <div className="panel-title">
+    <section className={`panel panel-fleet ${open ? '' : 'collapsed'}`}>
+      <button className="panel-head" onClick={onToggle} aria-expanded={open}>
         Fleet
+        <span className="spacer" />
         <span className="panel-meta">
           {state.drones.length - state.metrics.drones_idle} of {state.drones.length} active
         </span>
-      </div>
-      <div className="fleet-cols" aria-hidden="true">
-        <span>drone</span>
-        <span className="spacer" />
-        <span>{trustEnabled ? 'battery / trust' : 'battery'}</span>
-        <span className="col-done">done</span>
-      </div>
-      <div className="scroll">
-        {state.drones.map((drone) => (
-          <DroneRow
-            key={drone.id}
-            drone={drone}
-            award={awardFor(drone)}
-            selected={selectedDrone === drone.id}
-            onSelect={() => onSelectDrone(selectedDrone === drone.id ? null : drone.id)}
-            minBatteryToBid={minBatteryToBid}
-            trustEnabled={trustEnabled}
-            trustAlertThreshold={trustAlertThreshold}
-            layerSpacingM={layerSpacingM}
-          />
-        ))}
+        <Chevron />
+      </button>
+      <div className="panel-body" inert={!open}>
+        <div className="fleet-cols" aria-hidden="true">
+          <span>drone</span>
+          <span className="spacer" />
+          <span>{trustEnabled ? 'battery / trust' : 'battery'}</span>
+          <span className="col-done">done</span>
+        </div>
+        <div className="scroll">
+          {state.drones.map((drone) => (
+            <DroneRow
+              key={drone.id}
+              drone={drone}
+              award={awardFor(drone)}
+              selected={selectedDrone === drone.id}
+              onSelect={() => onSelectDrone(selectedDrone === drone.id ? null : drone.id)}
+              minBatteryToBid={minBatteryToBid}
+              trustEnabled={trustEnabled}
+              trustAlertThreshold={trustAlertThreshold}
+              layerSpacingM={layerSpacingM}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

@@ -4,21 +4,22 @@
  * inspecting drone as the same thing.
  */
 
-import { useState } from 'react';
 import type { DroneStateName } from '../types';
 import { STATE_COLORS, UNCERTAINTY_STOPS } from '../lib/colors';
+import { usePersistentState } from '../lib/motion';
+import { Chevron, Collapse } from './Collapse';
 
 const STATES = Object.keys(STATE_COLORS) as DroneStateName[];
 
 export function MapLegend() {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = usePersistentState('legend', true);
 
   return (
     <div className="legend">
       <button className="legend-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Legend <span className="legend-caret">{open ? '−' : '+'}</span>
+        Legend <Chevron />
       </button>
-      {open && (
+      <Collapse open={open}>
         <div className="legend-body">
           <div className="legend-title">Drones, by state</div>
           <div className="legend-states">
@@ -50,7 +51,7 @@ export function MapLegend() {
             <span>stale</span>
           </div>
         </div>
-      )}
+      </Collapse>
     </div>
   );
 }

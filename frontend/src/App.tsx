@@ -1,9 +1,10 @@
 /**
  * Dashboard shell: run controls across the top; the map with the manager toolbar and
- * the shock-recovery card on the left; fleet and activity on the right.
+ * the shock-recovery card on the left; fleet and activity on the right. Every panel
+ * folds away, and the map takes the room.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSimSocket } from './hooks/useSimSocket';
 import { SimMap } from './components/SimMap';
 import { FleetPanel } from './components/FleetPanel';
@@ -13,6 +14,9 @@ import { MetricsStrip } from './components/MetricsStrip';
 import { ControlBar } from './components/ControlBar';
 import { MapToolbar, ViewToggles, type DrawMode } from './components/MapToolbar';
 import { MapLegend } from './components/MapLegend';
+import { Collapse } from './components/Collapse';
+import { ErrorToast } from './components/Toast';
+import { usePersistentState } from './lib/motion';
 import type { LatLon } from './types';
 import './App.css';
 
@@ -32,6 +36,30 @@ export default function App() {
   const [showTrails, setShowTrails] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
   const [showObstacles, setShowObstacles] = useState(true);
+
+  const [sidebarOpen, setSidebarOpen] = usePersistentState('sidebar', true);
+  const [metricsOpen, setMetricsOpen] = usePersistentState('metrics', true);
+  const [fleetOpen, setFleetOpen] = usePersistentState('fleet', true);
+  const [activityOpen, setActivityOpen] = usePersistentState('activity', true);
+
+  // Drones glide from one frame's position to the next (see .drone-divicon). The
+  // glide has to last one frame interval: shorter and they still stutter, longer
+  // and they trail behind their own planned path. The interval depends on the
+  // server's tick rate and speed multiplier, so it is measured, not computed.
+  const mapWrap = useRef<HTMLDivElement>(null);
+  const lastFrameAt = useRef(0);
+  const frameMs = useRef(333);
+  const tick = state?.tick;
+  useEffect(() => {
+    const now = performance.now();
+    const dt = now - lastFrameAt.current;
+    lastFrameAt.current = now;
+    // A gap over a second is a pause or a step, not the frame rate.
+    if (dt > 0 && dt < 1000) {
+      frameMs.current = 0.8 * frameMs.current + 0.2 * dt;
+      mapWrap.current?.style.setProperty('--frame-ms', `${Math.round(frameMs.current)}ms`);
+    }
+  }, [tick]);
 
   const handleRegion = useCallback(
     (bounds: { sw: LatLon; ne: LatLon }) => {
@@ -83,12 +111,16 @@ export default function App() {
         state={state} status={status} send={send}
         speed={speed} setSpeed={setSpeed}
         onReset={handleReset}
+        metricsOpen={metricsOpen} setMetricsOpen={setMetricsOpen}
+        sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen}
       />
 
-      {state && <MetricsStrip state={state} init={init} />}
+      <Collapse open={metricsOpen}>
+        {state && <MetricsStrip state={state} init={init} />}
+      </Collapse>
 
       <div className="body">
-        <div className="map-wrap">
+        <div className="map-wrap" ref={mapWrap}>
           <SimMap
             init={init} state={state} trails={trails}
             selectedDrone={selectedDrone} onSelectDrone={setSelectedDrone}
@@ -124,14 +156,21 @@ export default function App() {
             </div>
           )}
           {lastAck && !lastAck.ok && (
-            <div className="toast error">{lastAck.error?.message}</div>
+            <ErrorToast key={lastAck.cmd_id} message={lastAck.error?.message ?? 'refused'} />
           )}
         </div>
 
-        <aside className="sidebar">
+        {/* Closed, it narrows to nothing; the inner column keeps its width so the
+            rows clip as it slides instead of re-wrapping on every frame. */}
+        <aside
+          className={`sidebar ${sidebarOpen ? '' : 'closed'} ${fleetOpen ? '' : 'fleet-collapsed'}`}
+          inert={!sidebarOpen}
+        >
           {state && (
-            <>
+            <div className="sidebar-inner">
               <FleetPanel
+                open={fleetOpen}
+                onToggle={() => setFleetOpen(!fleetOpen)}
                 state={state}
                 lastAwards={lastAwards}
                 selectedDrone={selectedDrone}
@@ -141,8 +180,11 @@ export default function App() {
                 trustAlertThreshold={init.config.trust_alert_threshold}
                 layerSpacingM={init.config.grid.layer_spacing_m}
               />
-              <TaskPanel state={state} send={send} />
-            </>
+              <TaskPanel
+                state={state} send={send}
+                open={activityOpen} setOpen={setActivityOpen}
+              />
+            </div>
           )}
         </aside>
       </div>

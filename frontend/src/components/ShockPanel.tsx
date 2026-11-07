@@ -16,6 +16,8 @@
 import { useState } from 'react';
 import type { HistoryPoint } from '../hooks/useSimSocket';
 import type { ShockFrame } from '../types';
+import { usePersistentState } from '../lib/motion';
+import { Chevron, Collapse } from './Collapse';
 
 const W = 300;
 const H = 66;
@@ -119,7 +121,7 @@ export function ShockPanel({
   shocks: ShockFrame[];
   anomaliesOpen: number;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = usePersistentState('recovery', true);
   return (
     // On the map, beside the shock button that feeds it; collapsible, as it
     // covers part of the grid.
@@ -128,39 +130,41 @@ export function ShockPanel({
         Anomaly recovery
         <span className="panel-meta">
           <strong className={anomaliesOpen > 0 ? 'alert-count' : ''}>{anomaliesOpen}</strong> open
-          <span className="legend-caret">{open ? ' −' : ' +'}</span>
         </span>
+        <Chevron />
       </button>
-      {open && <RecoveryChart history={history} shocks={shocks} />}
-      {open && shocks.length > 0 && (
-        // Capped and scrolled: every shock adds a row, and the fleet below needs the height.
-        <div className="shock-table-wrap">
-          <table className="shock-table">
-            <thead>
-              <tr>
-                <th>shock</th>
-                <th>preempt</th>
-                <th>answered</th>
-                <th title="mean ticks from the shock to each asset's first inspection">mean resp.</th>
-                <th title="ticks until the last shocked asset was inspected">cleared in</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...shocks].reverse().map((s) => (
-                <tr key={s.tick}>
-                  <td>t{s.tick}</td>
-                  <td>{s.commitment === 'preempt' ? 'on' : 'off'}</td>
-                  <td>
-                    {s.answered}/{s.assets}
-                  </td>
-                  <td>{s.mean_response_ticks === null ? '—' : `${s.mean_response_ticks.toFixed(0)}t`}</td>
-                  <td>{s.clearance_ticks === null ? '…' : `${s.clearance_ticks}t`}</td>
+      <Collapse open={open}>
+        <RecoveryChart history={history} shocks={shocks} />
+        {shocks.length > 0 && (
+          // Capped and scrolled: every shock adds a row, and the card covers the map.
+          <div className="shock-table-wrap">
+            <table className="shock-table">
+              <thead>
+                <tr>
+                  <th>shock</th>
+                  <th>preempt</th>
+                  <th>answered</th>
+                  <th title="mean ticks from the shock to each asset's first inspection">mean resp.</th>
+                  <th title="ticks until the last shocked asset was inspected">cleared in</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {[...shocks].reverse().map((s) => (
+                  <tr key={s.tick}>
+                    <td>t{s.tick}</td>
+                    <td>{s.commitment === 'preempt' ? 'on' : 'off'}</td>
+                    <td>
+                      {s.answered}/{s.assets}
+                    </td>
+                    <td>{s.mean_response_ticks === null ? '—' : `${s.mean_response_ticks.toFixed(0)}t`}</td>
+                    <td>{s.clearance_ticks === null ? '…' : `${s.clearance_ticks}t`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Collapse>
     </section>
   );
 }

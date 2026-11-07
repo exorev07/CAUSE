@@ -7,7 +7,7 @@
  * Drones are drawn last so they are never hidden behind an asset marker.
  */
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   Circle,
   CircleMarker,
@@ -37,6 +37,63 @@ function FitGridButton({ bounds }: { bounds: [LatLon, LatLon] }) {
       Fit grid
     </button>
   );
+}
+
+/**
+ * Keeps Leaflet in step with its container. Leaflet only listens for window
+ * resizes, so a sidebar sliding shut would otherwise leave a grey band where the
+ * map has not drawn tiles. Keeps the centre fixed while the width changes.
+ */
+function SizeWatcher() {
+  const map = useMap();
+  useEffect(() => {
+    let raf = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => map.invalidateSize({ animate: false }));
+    });
+    observer.observe(map.getContainer());
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(raf);
+    };
+  }, [map]);
+  return null;
+}
+
+/**
+ * Drones glide between frames with a CSS transition on their marker transform.
+ * Leaflet also moves markers through that transform when the zoom changes: an
+ * animated zoom brings its own transition (.leaflet-zoom-anim), but a snapped one
+ * would let every drone slide across the screen to its new pixel position. This
+ * turns the glide off from zoomstart to just after zoomend, except during the
+ * animated part.
+ */
+function MotionGuard() {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    let raf = 0;
+    const hold = () => {
+      cancelAnimationFrame(raf);
+      el.classList.add('no-drone-motion');
+    };
+    const animated = () => el.classList.remove('no-drone-motion');
+    const release = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => el.classList.remove('no-drone-motion'));
+    };
+    map.on('zoomstart', hold);
+    map.on('zoomanim', animated);
+    map.on('zoomend', release);
+    return () => {
+      map.off('zoomstart', hold);
+      map.off('zoomanim', animated);
+      map.off('zoomend', release);
+      cancelAnimationFrame(raf);
+    };
+  }, [map]);
+  return null;
 }
 
 interface Props {
@@ -167,6 +224,8 @@ export function SimMap({
 
       <ZoomControl position="topright" />
       <FitGridButton bounds={gridBounds} />
+      <SizeWatcher />
+      <MotionGuard />
 
       {drawMode !== 'none' && <RegionSelect mode={drawMode} onComplete={onRegion} />}
 

@@ -15,6 +15,10 @@ interface Props {
   speed: number;
   setSpeed: (s: number) => void;
   onReset: () => void;
+  metricsOpen: boolean;
+  setMetricsOpen: (v: boolean) => void;
+  sidebarOpen: boolean;
+  setSidebarOpen: (v: boolean) => void;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -112,7 +116,27 @@ function RunControls({ state }: { state: StateFrame | null }) {
   );
 }
 
-export function ControlBar({ state, status, send, speed, setSpeed, onReset }: Props) {
+/** Show or hide one part of the screen; pressed while it is showing. */
+function PanelToggle({
+  icon, label, open, setOpen,
+}: { icon: 'chart' | 'sidebar'; label: string; open: boolean; setOpen: (v: boolean) => void }) {
+  return (
+    <button
+      className={`btn icon-btn ghost panel-toggle ${open ? 'shown' : ''}`}
+      aria-pressed={open}
+      title={`${open ? 'hide' : 'show'} ${label}`}
+      aria-label={label}
+      onClick={() => setOpen(!open)}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+export function ControlBar({
+  state, status, send, speed, setSpeed, onReset,
+  metricsOpen, setMetricsOpen, sidebarOpen, setSidebarOpen,
+}: Props) {
   const paused = state?.paused ?? false;
 
   return (
@@ -173,6 +197,13 @@ export function ControlBar({ state, status, send, speed, setSpeed, onReset }: Pr
       <span className="spacer" />
 
       <RunControls state={state} />
+
+      <div className="divider" />
+
+      <div className="cluster tight" role="group" aria-label="panels">
+        <PanelToggle icon="chart" label="metrics" open={metricsOpen} setOpen={setMetricsOpen} />
+        <PanelToggle icon="sidebar" label="fleet and tasks" open={sidebarOpen} setOpen={setSidebarOpen} />
+      </div>
     </header>
   );
 }

@@ -37,6 +37,23 @@ npx tsc --noEmit && npm run build
   fleet row.
 - **Shape separates drones from assets**, since their palettes share hues; the
   legend draws drones as quads for that reason.
+- **Every panel folds.** The top bar hides the metrics strip and the sidebar; the
+  fleet and tasks panels, the map toolbar, the legend and the recovery card fold to
+  their headers. Choices persist per browser (`lib/motion.ts`, keys `cause.ui.*`).
+  `Collapse` animates unknown heights with a `0fr -> 1fr` grid row.
+- **Motion is one system and always optional.** One easing and two durations
+  (`--ease`, `--fast`, `--slow`); `prefers-reduced-motion` turns all of it off.
+
+## Drone motion
+
+Drones glide between frames: a linear CSS transition on the marker's transform,
+lasting one frame interval. The interval is measured from frame arrivals (App sets
+`--frame-ms` on the map), because it depends on the server's tick rate and speed
+multiplier. Leaflet moves markers through the same transform when zooming, so
+`MotionGuard` in `SimMap` suspends the glide for a snapped zoom; an animated zoom
+uses Leaflet's own curve. If drones ever slide across the map on zoom, look there.
+`SizeWatcher` re-measures the map when its container changes size (Leaflet only
+watches the window), which is what lets the sidebar slide.
 
 ## Client-side state worth knowing
 

@@ -18,6 +18,10 @@ const PATHS = {
   reset: 'M4 12a8 8 0 108-8H7M7 1L4 4l3 3',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   x: 'M6 6l12 12M18 6L6 18',
+  chevron: 'M6 9l6 6 6-6',
+  sidebar: 'M4 5h16v14H4zM15 5v14',
+  chart: 'M5 20V11M12 20V5M19 20v-6',
+  sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
 } as const;
 
 export type IconName = keyof typeof PATHS;

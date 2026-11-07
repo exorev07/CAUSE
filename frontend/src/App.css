@@ -22,6 +22,12 @@
   --mono: ui-monospace, 'Cascadia Mono', 'Cascadia Code', Consolas, monospace;
   --floating: rgba(15, 20, 31, 0.9);
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  /* One easing and two durations for everything that moves, so the screen moves
+     as one thing. Ease-out: motion starts on the click and settles. */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 0.16s;
+  --slow: 0.28s;
+  --panel-head: 40px;
 }
 
 * {
@@ -93,10 +99,26 @@ body {
   flex-shrink: 0;
   border-left: 1px solid var(--border);
   background: var(--surface);
+  min-height: 0;
+  overflow: hidden;
+  transition:
+    width var(--slow) var(--ease),
+    border-color var(--slow);
+}
+.sidebar.closed {
+  width: 0;
+  border-left-color: transparent;
+}
+.sidebar-inner {
+  width: 380px;
+  height: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
+  transition: opacity var(--slow) var(--ease);
+}
+.sidebar.closed .sidebar-inner {
+  opacity: 0;
 }
 
 /* -- buttons & form controls --------------------------------------------- */
@@ -123,11 +145,15 @@ button {
   transition:
     background 0.12s,
     border-color 0.12s,
-    color 0.12s;
+    color 0.12s,
+    transform 0.1s;
 }
 .btn:hover:not(:disabled) {
   background: var(--surface-3);
   border-color: var(--border-strong);
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn:disabled {
   opacity: 0.4;
@@ -239,6 +265,19 @@ select:disabled {
   align-items: center;
   gap: 8px;
 }
+.cluster.tight {
+  gap: 4px;
+}
+/* Show/hide switches for parts of the screen: quieter than an action's "on",
+   like the map's layer chips, since they change the view and not the run. */
+.btn.panel-toggle {
+  color: var(--muted);
+}
+.btn.panel-toggle.shown {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
 
 .divider {
   width: 1px;
@@ -262,6 +301,16 @@ select:disabled {
 .conn-open .conn-dot {
   background: #4ade80;
   box-shadow: 0 0 0 3px #4ade8026;
+  animation: live 2.4s ease-out infinite;
+}
+@keyframes live {
+  0% {
+    box-shadow: 0 0 0 0 #4ade8059;
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px #4ade8000;
+  }
 }
 .conn-connecting .conn-dot {
   background: var(--warn);
@@ -363,6 +412,7 @@ select:disabled {
 /* -- map overlays -------------------------------------------------------- */
 
 .map-toolbar,
+.toolbar-toggle,
 .view-toggles,
 .legend,
 .recovery-card,
@@ -376,15 +426,78 @@ select:disabled {
   box-shadow: var(--shadow);
 }
 
-.map-toolbar {
+/* The toggle and the toolbar are two floating pieces side by side, so the
+   toolbar can fade out on its own and leave the toggle in place. */
+.map-toolbar-wrap {
+  position: absolute;
+  z-index: 1000;
   top: 12px;
   left: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: calc(100% - 290px);
+  animation: overlay-in var(--slow) var(--ease) both;
+}
+.toolbar-toggle,
+.map-toolbar {
+  position: relative;
+}
+.toolbar-toggle {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 13px;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    color var(--fast),
+    border-color var(--fast);
+}
+.toolbar-toggle:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.toolbar-toggle.open {
+  color: var(--text);
+}
+.toggle-flag {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+  animation: fade-in var(--fast) var(--ease) both;
+}
+.map-toolbar {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px;
-  max-width: calc(100% - 290px);
+  min-width: 0;
   flex-wrap: wrap;
+  transform-origin: left center;
+}
+.map-toolbar[data-state='open'] {
+  animation: toolbar-in var(--slow) var(--ease) both;
+}
+.map-toolbar[data-state='closed'] {
+  animation: toolbar-out var(--fast) ease-in both;
+  pointer-events: none;
+}
+@keyframes toolbar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.98);
+  }
+}
+@keyframes toolbar-out {
+  to {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.98);
+  }
 }
 .tool-group {
   display: flex;
@@ -462,6 +575,7 @@ select:disabled {
 .view-toggles {
   top: 12px;
   right: 12px;
+  animation: overlay-in var(--slow) var(--ease) 0.05s both;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -469,6 +583,10 @@ select:disabled {
   color: var(--muted);
 }
 .chip-toggle {
+  transition:
+    background var(--fast),
+    border-color var(--fast),
+    color var(--fast);
   height: 24px;
   padding: 0 9px;
   border-radius: 6px;
@@ -492,10 +610,12 @@ select:disabled {
   bottom: 26px;
   width: 210px;
   font-size: 11.5px;
+  animation: overlay-in var(--slow) var(--ease) 0.1s both;
 }
 .legend-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   width: 100%;
   padding: 7px 11px;
   background: none;
@@ -504,9 +624,6 @@ select:disabled {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-}
-.legend-caret {
-  color: var(--muted);
 }
 .legend-body {
   padding: 0 11px 10px;
@@ -553,6 +670,13 @@ select:disabled {
   gap: 12px;
   font-size: 12.5px;
   border-color: var(--border-strong);
+  animation: hint-in var(--slow) var(--ease) both;
+}
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
 }
 
 .toast {
@@ -567,9 +691,46 @@ select:disabled {
   box-shadow: var(--shadow);
 }
 .toast.error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 8px;
   background: #450a0a;
   border: 1px solid #991b1b;
   color: #fecaca;
+  animation: toast-in var(--slow) var(--ease) both;
+}
+.toast.leaving {
+  animation: toast-out 0.2s ease-in both;
+}
+.toast-close {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: #fecaca;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.toast-close:hover {
+  opacity: 1;
+  background: #ffffff14;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
 }
 
 .loading {
@@ -583,6 +744,12 @@ select:disabled {
 .loading-inner .brand-mark {
   font-size: 22px;
   margin-bottom: 8px;
+  animation: breathe 1.8s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
 }
 
 /* -- panels -------------------------------------------------------------- */
@@ -591,25 +758,110 @@ select:disabled {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
+  transition:
+    flex-grow var(--slow) var(--ease),
+    flex-basis var(--slow) var(--ease);
+  animation: panel-in var(--slow) var(--ease) both;
 }
 .panel-fleet {
-  flex: 1 1 auto;
-  min-height: 180px;
+  flex: 1 1 0;
 }
 .panel-activity {
   flex: 0 0 34%;
   border-bottom: 0;
+  animation-delay: 0.06s;
+}
+/* Folded to its header. The other panel takes the room; with the fleet folded,
+   tasks and events grow to fill the column. */
+.panel.collapsed {
+  flex-grow: 0;
+  flex-basis: calc(var(--panel-head) + 1px);
+}
+.sidebar.fleet-collapsed .panel-activity:not(.collapsed) {
+  flex-grow: 1;
+}
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  transition: opacity var(--slow) var(--ease);
+}
+.panel.collapsed .panel-body {
+  opacity: 0;
 }
 
-.panel-title {
+.panel-head {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 11px 14px 7px;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  width: 100%;
+  height: var(--panel-head);
+  padding: 0 10px 0 14px;
+  background: none;
+  border: 0;
+  text-align: left;
   font-weight: 600;
   font-size: 12.5px;
   color: var(--text);
+  cursor: pointer;
+}
+.panel-head:hover .chev,
+.card-head:hover .chev,
+.legend-head:hover .chev,
+.fold-btn:hover .chev {
+  color: var(--text);
+}
+
+/* Down when open, right when folded. */
+.chev {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  transition:
+    transform var(--slow) var(--ease),
+    color var(--fast);
+}
+[aria-expanded='false'] .chev {
+  transform: rotate(-90deg);
+}
+.fold-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-bottom: 7px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.fold-btn:hover {
+  background: var(--surface-2);
+}
+
+/* Animated open/close of unknown height (components/Collapse.tsx). */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--slow) var(--ease);
+}
+.collapse.open {
+  grid-template-rows: 1fr;
+}
+.collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.collapse.open > .collapse-inner {
+  opacity: 1;
+  transition: opacity var(--slow) var(--ease) 0.05s;
 }
 .panel-meta {
   font-weight: 400;
@@ -628,6 +880,9 @@ select:disabled {
   overflow-y: auto;
   flex: 1;
   min-height: 0;
+}
+.tab-body {
+  animation: fade-in var(--slow) var(--ease) both;
 }
 .scroll::-webkit-scrollbar {
   width: 8px;
@@ -648,6 +903,7 @@ select:disabled {
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  transition: background var(--slow);
 }
 
 .pill {
@@ -677,6 +933,11 @@ select:disabled {
 }
 
 /* Same yellow as the selection ring on the map (SELECTION_COLOR). */
+.drone-row {
+  transition:
+    background var(--fast),
+    box-shadow var(--fast);
+}
 .drone-row.selected {
   background: var(--surface-2);
   box-shadow: inset 2px 0 0 #fde047;
@@ -695,6 +956,9 @@ select:disabled {
   text-align: left;
   font-size: 12.5px;
   cursor: pointer;
+}
+.drone-line {
+  transition: background var(--fast);
 }
 .drone-line:hover {
   background: var(--surface-2);
@@ -865,9 +1129,13 @@ select:disabled {
 /* -- tasks & events ------------------------------------------------------ */
 
 .tabs {
+  position: relative;
   display: flex;
+  align-items: flex-end;
   gap: 2px;
-  padding: 8px 10px 0;
+  flex-shrink: 0;
+  height: var(--panel-head);
+  padding: 0 10px;
   border-bottom: 1px solid var(--border);
 }
 .tabs button {
@@ -877,19 +1145,33 @@ select:disabled {
   padding: 6px 8px 8px;
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: color var(--fast);
 }
 .tabs button:hover {
   color: var(--text-2);
 }
 .tabs button.on {
   color: var(--text);
-  border-bottom-color: var(--text);
+}
+.tab-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 0;
+  background: var(--text);
+  border-radius: 2px 2px 0 0;
+  transition:
+    transform var(--slow) var(--ease),
+    width var(--slow) var(--ease),
+    opacity var(--slow);
+}
+.tab-indicator.hidden {
+  opacity: 0;
 }
 .tabs .count {
   font-family: var(--mono);
@@ -900,12 +1182,16 @@ select:disabled {
 
 .task-row,
 .event-row {
+  animation: row-in var(--slow) var(--ease) both;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 14px;
   min-height: 28px;
   font-size: 12px;
+}
+.task-row {
+  transition: background var(--fast);
 }
 .task-row:hover {
   background: var(--surface-2);
@@ -925,6 +1211,7 @@ select:disabled {
   display: flex;
   gap: 3px;
   opacity: 0.3;
+  transition: opacity var(--fast);
 }
 .task-row:hover .task-actions,
 .task-actions:focus-within {
@@ -980,11 +1267,12 @@ select:disabled {
   left: 12px;
   bottom: 26px;
   width: 340px;
+  animation: overlay-in var(--slow) var(--ease) 0.1s both;
 }
 .card-head {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  gap: 8px;
+  align-items: center;
   width: 100%;
   padding: 8px 14px;
   background: none;
@@ -993,6 +1281,9 @@ select:disabled {
   font-weight: 600;
   color: var(--text);
   cursor: pointer;
+}
+.card-head .panel-meta {
+  margin-left: auto;
 }
 .recovery-card .shock-table th {
   background: #0f141f;
@@ -1066,6 +1357,10 @@ select:disabled {
   right: 12px;
   top: 56px;
   z-index: 800;
+  animation: overlay-in var(--slow) var(--ease) 0.05s both;
+  transition:
+    color var(--fast),
+    border-color var(--fast);
   height: 28px;
   padding: 0 10px;
   font-size: 12px;
@@ -1092,6 +1387,20 @@ select:disabled {
 .drone-divicon {
   background: none;
   border: none;
+}
+/* Drones glide between frames instead of jumping a cell at a time. The duration
+   is the measured frame interval (App sets --frame-ms), linear so consecutive
+   glides join into steady motion. Zooms move markers through the same transform:
+   an animated zoom gets Leaflet's own curve back, and a snapped one none
+   (MotionGuard in SimMap), or every drone would slide to its new pixel spot. */
+.leaflet-marker-pane .drone-divicon {
+  transition: transform var(--frame-ms, 333ms) linear;
+}
+.leaflet-zoom-anim .leaflet-marker-pane .drone-divicon {
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
+}
+.no-drone-motion .leaflet-marker-pane .drone-divicon {
+  transition: none;
 }
 
 .drone-icon {
@@ -1225,3 +1534,43 @@ select:disabled {
   color: #475569 !important;
 }
 
+
+/* -- shared motion ------------------------------------------------------- */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+/* Motion here is a courtesy, never information: with reduced motion asked for,
+   everything lands in place at once (drones included). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
