@@ -81,6 +81,8 @@ drone is flying to (status `ASSIGNED`, drone `MOVING`; work already
   every award, with `{"reauction": 1.0}` or `{"switched": margin}` (6).
 - **Comms.** Both modes refuse range-limited comms in this ADR, as `+cbba` does.
   Commitment under comms is Finding 30's question, and it is already answered for `preempt`.
+  *Superseded for `reauction` and `preempt_reauction` by ADR 0020 (2026-11-07):
+  they re-auction per comms component. `opportunism` still refuses.*
 
 ### B. Task-value spread
 

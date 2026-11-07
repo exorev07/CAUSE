@@ -92,7 +92,10 @@ Order matters and is deliberate:
    then `finish_tick()` (2b2–8); the RL env calls the same three pieces so it can stop here
 2b2. **Re-auction** (ADR 0019, `reauction` only) — if a task completed since the last auction,
    every drone flying to unstarted work releases it, before reservations; after the auction (3a)
-   a drone that won its own task back keeps its original claim, and only real changes count as churn
+   a drone that won its own task back keeps its original claim, and only real changes count as churn.
+   Under comms (ADR 0020) only the components holding a drone freed since the last step
+   re-auction; out of ground contact the release stays in the component's open set until a sync,
+   and a winner carries the drones it took over from, so ground reads the handover as no conflict
 2c. **Reservations** (ADR 0014, off by default) — each drone, in id order, rolls its
    (cell, slot) claims forward over the window, plus a one-cell halo around them
    (`reservations.halo`, the default since Finding 38); a route that now clashes with a claim it can

@@ -1,6 +1,6 @@
 # 0020 — Re-auction under range-limited comms
 
-**Status:** accepted 2026-11-07 (roadmap item 17) · gate passed the same day (§6) · **Date:** 2026-11-07 · **Extends:** ADR 0013 (comms) and ADR 0019 §A (re-auction) · **Strengthens:** claim #1
+**Status:** accepted 2026-11-07 (roadmap item 17) · gate passed the same day (§6) · campaign done the same day (Finding 46: H8a–H8c pass; H8d fails on the known moving → idle shift, not a defect) · **Date:** 2026-11-07 · **Extends:** ADR 0013 (comms) and ADR 0019 §A (re-auction) · **Strengthens:** claim #1
 
 ## Context
 
