@@ -255,3 +255,11 @@ fresh seeds). Readout: `experiments/prior.py`.
   2003 found disappears": their regime axis was sensor noise, not tested here). Claim 1 is restated in Finding 44.
 - **For ADR 0015:** a learned regime switch over {reserve, preempt} has nothing
   left to learn here. One fixed rule wins everywhere. Recorded there.
+
+**Addendum (2026-11-07, roadmap item 18, Findings 47–48).** The ordering above assumes a
+decommit costs only the flying already done. With a hold of k ticks per decommit
+(`commitment.decommit_cost_ticks`), firm commitment wins from k = 20 (`anomaly`) and k = 40
+(`anomaly_spare`), about a quarter of a task's latency in both; `preempt_reauction` is the most
+fragile, because re-auction reopens the urgent claims preemption just made. A variant that keeps
+urgent claims (`preempt_reauction_keep`) ends that churn but costs ~7% when decommits are free and
+does not move the crossover. "One fixed rule wins everywhere" holds only for cheap decommits.

@@ -90,8 +90,10 @@ Order matters and is deliberate:
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011). `tick()` is `begin_tick()` (1–2a), this step,
    then `finish_tick()` (2b2–8); the RL env calls the same three pieces so it can stop here
-2b2. **Re-auction** (ADR 0019, `reauction` only) — if a task completed since the last auction,
-   every drone flying to unstarted work releases it, before reservations; after the auction (3a)
+2b2. **Re-auction** (ADR 0019; `reauction`, `preempt_reauction`, `preempt_reauction_keep`) — if a
+   task completed since the last auction, every drone flying to unstarted work releases it (under
+   `preempt_reauction_keep`, `Commitment.reauction_urgent = False`, urgent work is kept: Finding 48),
+   before reservations; after the auction (3a)
    a drone that won its own task back keeps its original claim, and only real changes count as churn.
    Under comms (ADR 0020) only the components holding a drone freed since the last step
    re-auction; out of ground contact the release stays in the component's open set until a sync,
