@@ -1,6 +1,6 @@
 # 0021 — Predict the regime map from the firm fleet's queueing delay
 
-**Status:** accepted 2026-11-07 (roadmap item 19) · scratch gate read the same day (§2) · **Date:** 2026-11-07 · **Extends:** ADR 0019 (commitment strategies) · **Strengthens:** claim #1
+**Status:** accepted 2026-11-07 (roadmap item 19) · scratch gate read the same day (§2) · campaign done the same day (Finding 49, §6: the sign rule holds, H11a/H11c pass; H11b, H11d, H11e fail) · **Date:** 2026-11-07 · **Extends:** ADR 0019 (commitment strategies) · **Strengthens:** claim #1
 
 ## Context
 
@@ -72,24 +72,24 @@ round number the gate crossed at, not a fitted value).
 
 Paired by seed, p < 0.05, n = 20 per point.
 
-- **H10a** On set A, sign(g) is negative exactly where W/S > 1, at every point where g is
+- **H11a** On set A, sign(g) is negative exactly where W/S > 1, at every point where g is
   significant; at most one miss.
-- **H10b** On set A, Spearman(W/S, g) ≤ −0.8.
-- **H10c** On set B, the same fixed threshold gets the sign of every significant g right,
+- **H11b** On set A, Spearman(W/S, g) ≤ −0.8.
+- **H11c** On set B, the same fixed threshold gets the sign of every significant g right,
   at most one miss.
-- **H10d** On set A, the two-sided rule beats `reauction` (composite, significant) at every
+- **H11d** On set A, the two-sided rule beats `reauction` (composite, significant) at every
   point with W/S > 1, and is within 2% of it (mean) at every point with W/S < 0.5. No
   prediction in between.
-- **H10e** No drone grounded in any `regime_map` run; drone-state shares of each policy
+- **H11e** No drone grounded in any `regime_map` run; drone-state shares of each policy
   within 5 points of firm's at every point, else the point is flagged before reading.
 
-If H10a or H10c fails, the finding is that the regime map is *not* predicted by queueing
+If H11a or H11c fails, the finding is that the regime map is *not* predicted by queueing
 delay alone, and the paper reports the measured map without a rule of thumb.
 
 ## 4. Consequences
 
 - One readout, `experiments/regime.py`, computes W/S from the firm runs and tests
-  H10a–H10e; one figure, g against W/S for sets A and B with the threshold drawn.
+  H11a–H11e; one figure, g against W/S for sets A and B with the threshold drawn.
 - If it holds, the paper's regime sentence becomes operational: a manager who can read
   the plain auction's queue (wait vs service) knows which commitment rule a fleet needs,
   and `preempt_reauction` is the rule that needs no such reading.
@@ -101,3 +101,26 @@ delay alone, and the paper reports the measured map without a rule of thumb.
   version with item 21.
 - Fitting a threshold. The gate saw the crossing near 1 and the test uses 1; fitting it
   on set A would leave nothing to test it on.
+
+## 6. Result (2026-11-07, Finding 49)
+
+Campaign `data/runs/regime_map/` (1120 runs), readout `experiments/regime.py` →
+`data/runs/regime_map/report.md`, figure `regime_map.{png,pdf}`. The hypotheses were
+committed as H10a–H10e (`a39b408`) and renamed H11a–H11e afterwards only because
+Finding 48 had already used H10; their content is unchanged.
+
+- **H11a passes, H11c passes:** the fixed W = S threshold gets the sign right at all 12
+  significant fresh points and all 10 significant held-out points. The five points that
+  are not significant sit at W/S 0.97–1.44 (`fleet_11`, `assets_150`, `anomaly_sparse`,
+  `spike_low`, `spike_high`): ties near the line, as a threshold rule predicts.
+- **H11b fails** (Spearman −0.76): the sign is predicted, the size is not. The whole miss is
+  the new inspection-time axis (without it −0.97, post hoc): a longer stay on station makes
+  travel a smaller share of each task, so re-auction, which saves travel, gains less at the
+  same W/S.
+- **H11d fails, in the two-sided rule's favour:** it beats re-auction at every W/S > 1 point,
+  but it also beats it by 4–6% (significant) at W/S 0.2–0.5, where a tie was predicted. Its
+  edge over re-auction grows smoothly with W/S (Spearman −0.97 on A, −0.87 on B, post hoc);
+  the tie of Finding 44 holds only near W/S ≈ 0.1 or below.
+- **H11e fails** on the known moving → idle shift at the slack points (re-auction flies
+  less; up to 18 points, nothing charging, 0 grounded anywhere), as in Findings 43 and 46.
+  Not a defect; the criterion should have excluded that shift.

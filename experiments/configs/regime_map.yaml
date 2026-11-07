@@ -12,14 +12,14 @@
 # of urgency+preempt vs urgency+reauction, paired by seed; W/S from the firm run; the
 # threshold is fixed at W/S = 1.
 #
-#   H10a  sign(g) < 0 exactly where W/S > 1, at every point where g is significant
+#   H11a  sign(g) < 0 exactly where W/S > 1, at every point where g is significant
 #         (p < 0.05); at most one miss.
-#   H10b  Spearman(W/S, g) <= -0.8.
-#   H10c  (held-out existing points: robustness_pr/, prior_commitment/) the same
+#   H11b  Spearman(W/S, g) <= -0.8.
+#   H11c  (held-out existing points: robustness_pr/, prior_commitment/) the same
 #         threshold gets every significant g's sign right; at most one miss.
-#   H10d  urgency+preempt_reauction beats urgency+reauction (significant) at every point
+#   H11d  urgency+preempt_reauction beats urgency+reauction (significant) at every point
 #         with W/S > 1, and is within 2% (mean) at every point with W/S < 0.5.
-#   H10e  no drone grounded; every policy's drone-state shares within 5 points of firm's
+#   H11e  no drone grounded; every policy's drone-state shares within 5 points of firm's
 #         at every point, else the point is flagged before reading.
 
 name: regime_map
