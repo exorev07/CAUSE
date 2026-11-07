@@ -1,0 +1,47 @@
+# Roadmap item 19, test set A (ADR 0021 §3): does the firm fleet's queueing delay W/S
+# predict which one-sided commitment rule wins?
+#
+#   python experiments/run_experiment.py --config experiments/configs/regime_map.yaml --jobs 8
+#   python experiments/regime.py
+#
+# 14 points never run before, on four axes; the fourth (inspection duration) changes the
+# service time S itself, so it tests the normalisation rather than a load knob the scratch
+# gate already saw.
+#
+# Pre-registered 2026-11-07, before any run of this campaign (ADR 0021 §3). g = composite
+# of urgency+preempt vs urgency+reauction, paired by seed; W/S from the firm run; the
+# threshold is fixed at W/S = 1.
+#
+#   H10a  sign(g) < 0 exactly where W/S > 1, at every point where g is significant
+#         (p < 0.05); at most one miss.
+#   H10b  Spearman(W/S, g) <= -0.8.
+#   H10c  (held-out existing points: robustness_pr/, prior_commitment/) the same
+#         threshold gets every significant g's sign right; at most one miss.
+#   H10d  urgency+preempt_reauction beats urgency+reauction (significant) at every point
+#         with W/S > 1, and is within 2% (mean) at every point with W/S < 0.5.
+#   H10e  no drone grounded; every policy's drone-state shares within 5 points of firm's
+#         at every point, else the point is flagged before reading.
+
+name: regime_map
+policies: [urgency, urgency+preempt, urgency+reauction, urgency+preempt_reauction]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  fleet_7:    {base: anomaly, overrides: {drones.count: 7}}
+  fleet_9:    {base: anomaly, overrides: {drones.count: 9}}
+  fleet_11:   {base: anomaly, overrides: {drones.count: 11}}
+  fleet_13:   {base: anomaly, overrides: {drones.count: 13}}
+  fleet_16:   {base: anomaly, overrides: {drones.count: 16}}
+  assets_90:  {base: anomaly_spare, overrides: {assets.count: 90}}
+  assets_110: {base: anomaly_spare, overrides: {assets.count: 110}}
+  assets_130: {base: anomaly_spare, overrides: {assets.count: 130}}
+  assets_150: {base: anomaly_spare, overrides: {assets.count: 150}}
+  decay_35:   {base: anomaly_spare, overrides: {assets.uncertainty_rate_max: 0.0035}}
+  decay_50:   {base: anomaly_spare, overrides: {assets.uncertainty_rate_max: 0.0050}}
+  inspect_30: {base: anomaly_spare, overrides: {tasks.inspection_duration: 30}}
+  inspect_40: {base: anomaly_spare, overrides: {tasks.inspection_duration: 40}}
+  inspect_60: {base: anomaly_spare, overrides: {tasks.inspection_duration: 60}}
+
+scenarios: [fleet_7, fleet_9, fleet_11, fleet_13, fleet_16, assets_90, assets_110,
+            assets_130, assets_150, decay_35, decay_50, inspect_30, inspect_40, inspect_60]
