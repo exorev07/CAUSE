@@ -1,14 +1,16 @@
-/** Live task list plus the recent event feed. */
+/** Live task list and the recent event feed, as two tabs of one panel. */
 
+import { useState } from 'react';
 import type { CommandAction, EventFrame, StateFrame } from '../types';
 import { SEVERITY_COLORS, uncertaintyColor } from '../lib/colors';
+import { Icon } from '../lib/icons';
 
 function EventRow({ event }: { event: EventFrame }) {
   return (
     <div className="event-row">
       <span className="event-dot" style={{ background: SEVERITY_COLORS[event.severity] }} />
-      <span className="muted small mono">{event.tick}</span>
-      <span className="event-text">{event.text}</span>
+      <span className="mono muted event-tick">{event.tick}</span>
+      <span className="event-text" title={event.text}>{event.text}</span>
     </div>
   );
 }
@@ -18,7 +20,10 @@ interface Props {
   send: (action: CommandAction, payload?: Record<string, unknown>) => string;
 }
 
+type Tab = 'tasks' | 'events';
+
 export function TaskPanel({ state, send }: Props) {
+  const [tab, setTab] = useState<Tab>('tasks');
   // A replay owns the world until it plays out; the server refuses edits anyway.
   const locked = state.replay != null;
 
@@ -26,28 +31,46 @@ export function TaskPanel({ state, send }: Props) {
   const tasks = [...state.tasks].sort(
     (a, b) => b.priority - a.priority || b.info_value - a.info_value,
   );
-  const events = [...state.events].reverse().slice(0, 14);
+  // The tab has the room the old squeezed feed did not, so show more of it.
+  const events = [...state.events].reverse().slice(0, 40);
 
   return (
-    <>
-      <div className="panel">
-        <div className="panel-title">
-          Tasks<span className="muted small">{tasks.length} live</span>
-        </div>
-        <div className="scroll short">
+    <section className="panel panel-activity">
+      <div className="tabs" role="tablist">
+        <button
+          role="tab"
+          aria-selected={tab === 'tasks'}
+          className={tab === 'tasks' ? 'on' : ''}
+          onClick={() => setTab('tasks')}
+        >
+          Tasks <span className="count">{tasks.length}</span>
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === 'events'}
+          className={tab === 'events' ? 'on' : ''}
+          onClick={() => setTab('events')}
+        >
+          Events
+        </button>
+      </div>
+
+      {tab === 'tasks' ? (
+        <div className="scroll">
           {tasks.length === 0 && <div className="empty">no open tasks</div>}
           {tasks.map((task) => (
             <div key={task.id} className="task-row">
               <span
                 className="dot"
                 style={{ background: uncertaintyColor(task.info_value) }}
+                title={`info value ${task.info_value.toFixed(2)}`}
               />
-              <span className="mono small">{task.id.replace('task-', '#')}</span>
+              <span className="mono task-id">{task.id.replace('task-', '#')}</span>
               {task.priority > 0 && <span className="pill urgent">P{task.priority}</span>}
-              <span className="muted small">{task.status}</span>
+              <span className="muted">{task.status.replace('_', ' ')}</span>
               <span className="spacer" />
-              <span className="muted small">{task.info_value.toFixed(2)}</span>
-              <span className="mono small">{task.assigned_drone_id ?? '—'}</span>
+              <span className="mono muted">{task.info_value.toFixed(2)}</span>
+              <span className="mono task-holder">{task.assigned_drone_id ?? '—'}</span>
               <span className="task-actions">
                 {/* Priority enters as information, like a region flag; unlike
                     one it also applies to this live task. */}
@@ -70,27 +93,26 @@ export function TaskPanel({ state, send }: Props) {
                 {/* The server also refuses tasks held out of contact; the
                     refusal shows as an error toast. */}
                 <button
+                  className="icon-only"
                   title="cancel: the holder lets go and the asset is snoozed"
+                  aria-label={`cancel ${task.id}`}
                   disabled={locked || task.origin === 'verify'}
                   onClick={() => send('cancel_task', { task_id: task.id })}
                 >
-                  ✕
+                  <Icon name="x" size={11} />
                 </button>
               </span>
             </div>
           ))}
         </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-title">Events</div>
-        <div className="scroll short">
+      ) : (
+        <div className="scroll">
           {events.length === 0 && <div className="empty">nothing yet</div>}
           {events.map((event, i) => (
             <EventRow key={`${event.tick}-${i}`} event={event} />
           ))}
         </div>
-      </div>
-    </>
+      )}
+    </section>
   );
 }

@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   Ack,
+  AwardFrame,
   CommandAction,
   InitFrame,
   LatLon,
@@ -44,6 +45,11 @@ export interface SimSocket {
   trails: Map<string, LatLon[]>;
   /** Per-frame metric history, client-side; the server sends only the present. */
   history: HistoryPoint[];
+  /**
+   * Each drone's most recent award. A frame carries only that tick's awards, so
+   * read straight off the frame a bid breakdown shows for one tick and vanishes.
+   */
+  lastAwards: Map<string, AwardFrame>;
   lastAck: Ack | null;
   send: (action: CommandAction, payload?: Record<string, unknown>) => string;
   clearTrails: () => void;
@@ -56,6 +62,7 @@ export function useSimSocket(): SimSocket {
   const [lastAck, setLastAck] = useState<Ack | null>(null);
   const [trails, setTrails] = useState<Map<string, LatLon[]>>(new Map());
   const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [lastAwards, setLastAwards] = useState<Map<string, AwardFrame>>(new Map());
 
   const ws = useRef<WebSocket | null>(null);
   // Mirrors the server's per-client path cache.
@@ -98,6 +105,13 @@ export function useSimSocket(): SimSocket {
 
     trailRef.current = nextTrails;
     setTrails(nextTrails);
+    if (frame.awards.length) {
+      setLastAwards((prev) => {
+        const next = new Map(prev);
+        for (const award of frame.awards) next.set(award.drone_id, award);
+        return next;
+      });
+    }
     setHistory((prev) => {
       // One point per tick: a paused sim keeps re-sending the same one. A rebuilt
       // world always arrives as a fresh `init`, which clears this, so a frame
@@ -132,6 +146,7 @@ export function useSimSocket(): SimSocket {
           trailRef.current = new Map();
           setTrails(new Map());
           setHistory([]);
+          setLastAwards(new Map());
           setInit(msg);
           break;
         case 'state':
@@ -180,5 +195,5 @@ export function useSimSocket(): SimSocket {
     [],
   );
 
-  return { status, init, state, trails, history, lastAck, send, clearTrails };
+  return { status, init, state, trails, history, lastAwards, lastAck, send, clearTrails };
 }

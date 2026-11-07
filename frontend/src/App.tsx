@@ -1,5 +1,6 @@
 /**
- * Dashboard shell: map on the left, panels on the right, controls across the top.
+ * Dashboard shell: run controls across the top; the map with the manager toolbar and
+ * the shock-recovery card on the left; fleet and activity on the right.
  */
 
 import { useCallback, useState } from 'react';
@@ -9,12 +10,15 @@ import { FleetPanel } from './components/FleetPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { ShockPanel } from './components/ShockPanel';
 import { MetricsStrip } from './components/MetricsStrip';
-import { ControlBar, type DrawMode } from './components/ControlBar';
+import { ControlBar } from './components/ControlBar';
+import { MapToolbar, ViewToggles, type DrawMode } from './components/MapToolbar';
+import { MapLegend } from './components/MapLegend';
 import type { LatLon } from './types';
 import './App.css';
 
 export default function App() {
-  const { status, init, state, trails, history, lastAck, send, clearTrails } = useSimSocket();
+  const { status, init, state, trails, history, lastAwards, lastAck, send, clearTrails } =
+    useSimSocket();
 
   const [selectedDrone, setSelectedDrone] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState<DrawMode>('none');
@@ -62,7 +66,7 @@ export default function App() {
     return (
       <div className="loading">
         <div className="loading-inner">
-          <h1>CAUSE</h1>
+          <div className="brand-mark">CAUSE</div>
           <p className="muted">
             {status === 'closed'
               ? 'backend unreachable — start it with: PYTHONPATH=backend python -m uvicorn cause.server:app'
@@ -77,14 +81,7 @@ export default function App() {
     <div className="app">
       <ControlBar
         state={state} status={status} send={send}
-        drawMode={drawMode} setDrawMode={setDrawMode}
-        priority={priority} setPriority={setPriority}
-        layers={layers} zoneCeiling={ceiling}
-        setZoneCeiling={(l) => setZoneCeiling(l === layers - 1 ? null : l)}
         speed={speed} setSpeed={setSpeed}
-        showTrails={showTrails} setShowTrails={setShowTrails}
-        showPaths={showPaths} setShowPaths={setShowPaths}
-        showObstacles={showObstacles} setShowObstacles={setShowObstacles}
         onReset={handleReset}
       />
 
@@ -99,10 +96,31 @@ export default function App() {
             showTrails={showTrails} showPaths={showPaths}
             showObstacles={showObstacles}
           />
+          <MapToolbar
+            state={state} send={send}
+            drawMode={drawMode} setDrawMode={setDrawMode}
+            priority={priority} setPriority={setPriority}
+            layers={layers} zoneCeiling={ceiling}
+            setZoneCeiling={(l) => setZoneCeiling(l === layers - 1 ? null : l)}
+          />
+          <ViewToggles
+            showTrails={showTrails} setShowTrails={setShowTrails}
+            showPaths={showPaths} setShowPaths={setShowPaths}
+            showObstacles={showObstacles} setShowObstacles={setShowObstacles}
+          />
+          <MapLegend />
+          {state && (
+            <ShockPanel
+              history={history}
+              shocks={state.shocks}
+              anomaliesOpen={state.metrics.anomalies_open}
+            />
+          )}
           {drawMode !== 'none' && (
             <div className="draw-hint">
-              drag to {drawMode === 'nofly' ? 'draw a no-fly zone' : `flag a region at priority ${priority}`}
-              <button onClick={() => setDrawMode('none')}>cancel</button>
+              Drag on the map to{' '}
+              {drawMode === 'nofly' ? 'draw a no-fly zone' : `flag a region at priority ${priority}`}
+              <button className="btn ghost" onClick={() => setDrawMode('none')}>Cancel</button>
             </div>
           )}
           {lastAck && !lastAck.ok && (
@@ -113,13 +131,9 @@ export default function App() {
         <aside className="sidebar">
           {state && (
             <>
-              <ShockPanel
-                history={history}
-                shocks={state.shocks}
-                anomaliesOpen={state.metrics.anomalies_open}
-              />
               <FleetPanel
                 state={state}
+                lastAwards={lastAwards}
                 selectedDrone={selectedDrone}
                 onSelectDrone={setSelectedDrone}
                 minBatteryToBid={init.config.min_battery_to_bid}

@@ -34,7 +34,7 @@ function FitGridButton({ bounds }: { bounds: [LatLon, LatLon] }) {
       title="fit the view to the simulation grid"
       onClick={() => map.fitBounds(bounds, { padding: [24, 24] })}
     >
-      fit grid
+      Fit grid
     </button>
   );
 }
@@ -165,7 +165,7 @@ export function SimMap({
         maxZoom={19}
       />
 
-      <ZoomControl position="bottomleft" />
+      <ZoomControl position="topright" />
       <FitGridButton bounds={gridBounds} />
 
       {drawMode !== 'none' && <RegionSelect mode={drawMode} onComplete={onRegion} />}

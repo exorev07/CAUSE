@@ -17,7 +17,7 @@ import { DivIcon } from 'leaflet';
 import { useMemo } from 'react';
 import { Marker, Tooltip } from 'react-leaflet';
 import type { DroneFrame } from '../types';
-import { STATE_COLORS } from '../lib/colors';
+import { SELECTION_COLOR, STATE_COLORS } from '../lib/colors';
 
 interface Props {
   drone: DroneFrame;
@@ -64,7 +64,7 @@ function buildIcon(drone: DroneFrame, selected: boolean, dimmed: boolean): DivIc
     : quad;
 
   const ring = selected
-    ? `<circle cx="12" cy="12" r="11" fill="none" stroke="#fde047" stroke-width="1.8"/>`
+    ? `<circle cx="12" cy="12" r="11" fill="none" stroke="${SELECTION_COLOR}" stroke-width="1.8"/>`
     : '';
 
   // Inspecting drones pulse, so the eye is drawn to work actually happening

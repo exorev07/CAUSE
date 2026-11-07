@@ -18,14 +18,14 @@ import type { HistoryPoint } from '../hooks/useSimSocket';
 import type { ShockFrame } from '../types';
 
 const W = 300;
-const H = 84;
+const H = 66;
 const PAD = { top: 8, right: 6, bottom: 14, left: 22 };
 const LINE = '#38bdf8';
 
 function RecoveryChart({ history, shocks }: { history: HistoryPoint[]; shocks: ShockFrame[] }) {
   const [hover, setHover] = useState<HistoryPoint | null>(null);
   if (history.length < 2) {
-    return <div className="muted small shock-empty">collecting history…</div>;
+    return <div className="muted shock-empty">collecting history…</div>;
   }
 
   const t0 = history[0].tick;
@@ -68,13 +68,14 @@ function RecoveryChart({ history, shocks }: { history: HistoryPoint[]; shocks: S
         ))}
         {shocks
           .filter((s) => s.tick >= t0)
-          .map((s) => (
+          .map((s, i) => (
             <g key={s.tick}>
               <line x1={x(s.tick)} x2={x(s.tick)} y1={PAD.top} y2={H - PAD.bottom} className="shock-mark" />
               {/* Flip the label to the left of a recent shock so it stays inside the plot. */}
               <text
                 x={x(s.tick) > W * 0.6 ? x(s.tick) - 3 : x(s.tick) + 3}
-                y={PAD.top + 7}
+                // Alternate two lines, so labels of close shocks do not overprint.
+                y={PAD.top + 7 + (i % 2) * 9}
                 className="axis"
                 textAnchor={x(s.tick) > W * 0.6 ? 'end' : 'start'}
               >
@@ -96,7 +97,7 @@ function RecoveryChart({ history, shocks }: { history: HistoryPoint[]; shocks: S
           t{t1}
         </text>
       </svg>
-      <div className="shock-readout small">
+      <div className="shock-readout">
         {hover ? (
           <>
             tick {hover.tick} · <strong>{hover.anomaliesOpen}</strong> open
@@ -118,39 +119,48 @@ export function ShockPanel({
   shocks: ShockFrame[];
   anomaliesOpen: number;
 }) {
+  const [open, setOpen] = useState(true);
   return (
-    <div className="panel shock-panel">
-      <div className="panel-title">
-        Open anomaly alerts
-        <span className="muted small">{anomaliesOpen} now</span>
-      </div>
-      <RecoveryChart history={history} shocks={shocks} />
-      {shocks.length > 0 && (
-        <table className="shock-table">
-          <thead>
-            <tr>
-              <th>shock</th>
-              <th>preempt</th>
-              <th>answered</th>
-              <th title="mean ticks from the shock to each asset's first inspection">mean resp.</th>
-              <th title="ticks until the last shocked asset was inspected">cleared in</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...shocks].reverse().map((s) => (
-              <tr key={s.tick}>
-                <td>t{s.tick}</td>
-                <td>{s.commitment === 'preempt' ? 'on' : 'off'}</td>
-                <td>
-                  {s.answered}/{s.assets}
-                </td>
-                <td>{s.mean_response_ticks === null ? '—' : `${s.mean_response_ticks.toFixed(0)}t`}</td>
-                <td>{s.clearance_ticks === null ? '…' : `${s.clearance_ticks}t`}</td>
+    // On the map, beside the shock button that feeds it; collapsible, as it
+    // covers part of the grid.
+    <section className="recovery-card">
+      <button className="card-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        Anomaly recovery
+        <span className="panel-meta">
+          <strong className={anomaliesOpen > 0 ? 'alert-count' : ''}>{anomaliesOpen}</strong> open
+          <span className="legend-caret">{open ? ' −' : ' +'}</span>
+        </span>
+      </button>
+      {open && <RecoveryChart history={history} shocks={shocks} />}
+      {open && shocks.length > 0 && (
+        // Capped and scrolled: every shock adds a row, and the fleet below needs the height.
+        <div className="shock-table-wrap">
+          <table className="shock-table">
+            <thead>
+              <tr>
+                <th>shock</th>
+                <th>preempt</th>
+                <th>answered</th>
+                <th title="mean ticks from the shock to each asset's first inspection">mean resp.</th>
+                <th title="ticks until the last shocked asset was inspected">cleared in</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {[...shocks].reverse().map((s) => (
+                <tr key={s.tick}>
+                  <td>t{s.tick}</td>
+                  <td>{s.commitment === 'preempt' ? 'on' : 'off'}</td>
+                  <td>
+                    {s.answered}/{s.assets}
+                  </td>
+                  <td>{s.mean_response_ticks === null ? '—' : `${s.mean_response_ticks.toFixed(0)}t`}</td>
+                  <td>{s.clearance_ticks === null ? '…' : `${s.clearance_ticks}t`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </div>
+    </section>
   );
 }

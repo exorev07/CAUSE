@@ -17,19 +17,26 @@ export const STATE_COLORS: Record<DroneStateName, string> = {
  * watching the map warm up and then cool as drones work it is the clearest
  * demonstration of what drives task generation.
  */
+// Thresholds are deliberately compressed into the low range. The fleet holds
+// mean uncertainty around 0.41 at equilibrium, so a ramp spread evenly over
+// [0,1] renders almost every asset the same colour and the map looks static.
+// Centring the ramp on the band the system actually occupies is what makes
+// belief decay visible as motion. One table, so the map legend cannot drift.
+export const UNCERTAINTY_STOPS: { below: number; color: string }[] = [
+  { below: 0.12, color: '#0ea5e9' },
+  { below: 0.3, color: '#22d3ee' },
+  { below: 0.45, color: '#4ade80' },
+  { below: 0.6, color: '#facc15' },
+  { below: 0.75, color: '#fb923c' },
+  { below: Infinity, color: '#ef4444' },
+];
+
 export function uncertaintyColor(u: number): string {
-  // Thresholds are deliberately compressed into the low range. The fleet holds
-  // mean uncertainty around 0.41 at equilibrium, so a ramp spread evenly over
-  // [0,1] renders almost every asset the same colour and the map looks static.
-  // Centring the ramp on the band the system actually occupies is what makes
-  // belief decay visible as motion.
-  if (u < 0.12) return '#0ea5e9';
-  if (u < 0.3) return '#22d3ee';
-  if (u < 0.45) return '#4ade80';
-  if (u < 0.6) return '#facc15';
-  if (u < 0.75) return '#fb923c';
-  return '#ef4444';
+  return UNCERTAINTY_STOPS.find((s) => u < s.below)!.color;
 }
+
+// The selected drone: its ring on the map and its row in the fleet list.
+export const SELECTION_COLOR = '#fde047';
 
 export function batteryColor(pct: number): string {
   if (pct > 60) return '#4ade80';

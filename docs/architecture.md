@@ -71,7 +71,7 @@ conflict resolution are deliberately classical.
 | `experiments/analyze.py` | Runs → `results.csv`, markdown + LaTeX tables, Welch t-tests, figures. |
 | `experiments/configs/*.yaml` | Campaign definitions. `baselines.yaml` is the paper's table. |
 | `experiments/rl/` | PPO over the commitment seam (ADR 0015): gym env, calibration gate, training, numpy export, pre-registered scoring. Needs the `rl` extra; the sim and tests do not. |
-| `frontend/src/` | React + Vite + Leaflet dashboard. `types.ts` mirrors `schema.py`. |
+| `frontend/src/` | React + Vite + Leaflet dashboard. `types.ts` mirrors `schema.py`. Layout and design rules (monochrome chrome, colour only means data): `frontend/README.md`. |
 | `data/runs/` | Run output. **Gitignored** — regenerate from a config, never commit. |
 
 How to run a campaign and read its output: `docs/experiments.md`.
