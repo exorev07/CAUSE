@@ -74,12 +74,20 @@ def test_specs_name_the_new_modes_and_the_margin_comes_from_config() -> None:
     assert policy.decide(None).switch_margin == 0.5  # type: ignore[arg-type]
 
 
+def test_opportunism_refuses_comms() -> None:
+    # The re-auction modes accept comms since ADR 0020 (test_comms.py).
+    config = SimConfig(seed=1)
+    config = replace(config, comms=replace(config.comms, enabled=True))
+    with pytest.raises(ValueError, match="ADR 0020"):
+        Simulation(config, commitment_policy=OpportunismPolicy())
+
+
 @pytest.mark.parametrize(
     "policy", [ReauctionPolicy(), OpportunismPolicy(), PreemptReauctionPolicy()]
 )
-def test_new_modes_refuse_comms(policy) -> None:
+def test_new_modes_refuse_bundles(policy) -> None:
     config = SimConfig(seed=1)
-    config = replace(config, comms=replace(config.comms, enabled=True))
+    config = replace(config, auction=replace(config.auction, resolver="cbba"))
     with pytest.raises(ValueError, match="ADR 0019"):
         Simulation(config, commitment_policy=policy)
 

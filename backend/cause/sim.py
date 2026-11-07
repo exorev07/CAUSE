@@ -119,9 +119,12 @@ COMMITMENT_POLICIES: dict[str, type] = {
     "preempt_reauction": PreemptReauctionPolicy,
 }
 
-# Commitment modes that refuse comms and bundles (ADR 0019 §A): their release
-# and switch steps assume one ground view of every assignment.
-_GROUND_ONLY_COMMITMENT = (ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy)
+# Commitment modes that refuse bundles (ADR 0019 §A): their release and switch
+# steps assume one view of every assignment, and a bundle tail is a second one.
+_NO_BUNDLE_COMMITMENT = (ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy)
+# Re-auction runs per comms component (ADR 0020); opportunism's announcements
+# still come from ground's ledger, so it alone refuses comms.
+_NO_COMMS_COMMITMENT = (OpportunismPolicy,)
 
 
 def load_neutral_centre(threshold: float, spread: float) -> float:
@@ -383,15 +386,19 @@ class Simulation:
         if self.config.auction.bundle_max < 1:
             raise ValueError("auction.bundle_max must be at least 1")
         self.resolve = auction.RESOLVERS.get(resolver, auction.resolve)
-        if isinstance(self.commitment_policy, _GROUND_ONLY_COMMITMENT) and (
-            self.config.comms.enabled or self.bundling
-        ):
-            # Same reasoning as bundles under comms: refuse, never half-run.
-            raise ValueError(
-                f"{self.commitment_policy.name} supports neither comms nor bundles (ADR 0019)"
-            )
+        # Same reasoning as bundles under comms: refuse, never half-run.
+        if isinstance(self.commitment_policy, _NO_BUNDLE_COMMITMENT) and self.bundling:
+            raise ValueError(f"{self.commitment_policy.name} does not support bundles (ADR 0019)")
+        if isinstance(self.commitment_policy, _NO_COMMS_COMMITMENT) and self.config.comms.enabled:
+            raise ValueError(f"{self.commitment_policy.name} does not support comms (ADR 0020)")
         # A task completed since the last auction: what a re-auction waits for.
         self._completed_since_auction = False
+        # Under comms the trigger is per component instead (ADR 0020 §1): the
+        # drones freed since the last re-auction step, wherever they now are.
+        self._freed_since_auction: set[str] = set()
+        # drone -> (task, drones it took that task over from out of contact),
+        # so ground reads the handover as one, not a conflict (ADR 0020 §3).
+        self._supersedes: dict[str, tuple[str, frozenset[str]]] = {}
         # Tasks open at the last switch step, so opportunism sees only new ones.
         self._open_seen: set[str] = set()
 
@@ -729,9 +736,13 @@ class Simulation:
                 self._ground_accepts(d, task)
             elif task.status == TaskStatus.DONE:
                 self._lose_claim(d, f"{task.id} already done")
-            elif holder is None or (d.claim_value, holder) > (task.claim_value, d.id):
+            elif (
+                holder is None
+                or self._took_over(d, task, holder)
+                or (d.claim_value, holder) > (task.claim_value, d.id)
+            ):
                 # (value, other id) > (their value, my id): higher value, or a
-                # tie broken towards the lower id.
+                # tie broken towards the lower id. A handover is no conflict.
                 rival = self.state.drones.get(holder) if holder else None
                 self._ground_accepts(d, task)
                 if (
@@ -743,6 +754,15 @@ class Simulation:
                 # Out of contact, the rival finds out at its own sync.
             else:
                 self._lose_claim(d, f"{task.id} lost to {holder}")
+        # Ground now knows every claim these drones hold, so their handover
+        # notes are spent.
+        for d in connected:
+            self._supersedes.pop(d.id, None)
+
+    def _took_over(self, drone: Drone, task: Task, holder: str) -> bool:
+        """Whether `holder` gave this task up in a re-auction `drone` took part in."""
+        entry = self._supersedes.get(drone.id)
+        return entry is not None and entry[0] == task.id and holder in entry[1]
 
     def _ground_accepts(self, drone: Drone, task: Task) -> None:
         inspecting = drone.state == DroneState.INSPECTING
@@ -1427,15 +1447,38 @@ class Simulation:
         own task back is not news, and `_settle_reauction` tells the two apart.
         """
         completed, self._completed_since_auction = self._completed_since_auction, False
-        if not self.commitment.reauction or not completed:
+        freed, self._freed_since_auction = self._freed_since_auction, set()
+        if not self.commitment.reauction:
             return {}
+        topo = self.topology
+        if topo is None:
+            if not completed:
+                return {}
+            heard: set[int] = {0}
+        else:
+            # Only the components a freed drone is in heard of it (ADR 0020 §1).
+            heard = {topo.index[d] for d in freed if d in topo.index}
+            if not heard:
+                return {}
         released: dict[str, _Held] = {}
         for drone in self.state.drones.values():
             if drone.state != DroneState.MOVING or drone.current_task_id is None:
                 continue
             task = self.state.tasks.get(drone.current_task_id)
-            if task is None or task.status != TaskStatus.ASSIGNED:
-                continue  # work already under way is never dropped
+            idx = 0 if topo is None else topo.index.get(drone.id)
+            if task is None or idx not in heard:
+                continue
+            if idx == 0:
+                if task.status != TaskStatus.ASSIGNED:
+                    continue  # work already under way is never dropped
+                if topo is not None and task.assigned_drone_id != drone.id:
+                    continue
+            elif task.status == TaskStatus.CANCELLED:
+                continue  # a cancel is heard fleet-wide (_auction_groups)
+            else:
+                # Out of ground contact the release is this component's news
+                # only; ground's ledger waits for a sync (ADR 0020 §2).
+                self._comp_open.setdefault(idx, set()).add(task.id)
             released[drone.id] = _Held(
                 task_id=task.id,
                 assigned_tick=task.assigned_tick,
@@ -1454,6 +1497,9 @@ class Simulation:
         One that won its own task back keeps its original claim and assignment
         times, so a re-auction that changes nothing changes no latency metric.
         """
+        # Read before any handover is noted: a released drone may already have
+        # won someone else's task, and its own chain must survive that.
+        notes = dict(self._supersedes)
         for drone_id, held in released.items():
             drone = self.state.drones[drone_id]
             if drone.current_task_id == held.task_id:
@@ -1464,6 +1510,8 @@ class Simulation:
                 continue
             self.state.reallocations += 1
             self.state.wasted_distance += held.flown
+            if not self._ground_knows(drone):
+                self._hand_over(drone_id, held.task_id, notes)
             self.state.event_log.append(
                 Event(
                     tick=self.state.tick,
@@ -1472,6 +1520,25 @@ class Simulation:
                     severity="warning",
                 )
             )
+
+    def _hand_over(
+        self, old: str, task_id: str, notes: dict[str, tuple[str, frozenset[str]]]
+    ) -> None:
+        """Note who took `task_id` from `old` out of contact, for ground (ADR 0020 §3)."""
+        topo = self.topology
+        assert topo is not None
+        here = topo.index.get(old)
+        # Same component only: a drone elsewhere holding it is a real conflict.
+        winner = next(
+            (d.id for d in self.state.drones.values()
+             if d.current_task_id == task_id and d.id != old and topo.index.get(d.id) == here),
+            None,
+        )
+        if winner is None:
+            return  # nobody won it; ground reopens it when `old` syncs
+        prior = notes.get(old)
+        chain = prior[1] if prior is not None and prior[0] == task_id else frozenset()
+        self._supersedes[winner] = (task_id, chain | {old})
 
     def _step_switch(self) -> None:
         """Opportunism: drop routine work for a newly announced task that bids clearly better.
@@ -2062,6 +2129,7 @@ class Simulation:
             drone.state = DroneState.IDLE
             return
         tail = drone.bundle[1:]  # empty unless bundles are on (ADR 0017)
+        self._freed_since_auction.add(drone.id)
 
         asset = self.state.assets.get(task.asset_id)
         report = self._sense(drone, task) if asset is not None else None

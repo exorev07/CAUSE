@@ -1,0 +1,52 @@
+# Re-auction under range-limited comms (roadmap item 17, ADR 0020 §7): does the
+# two-sided rule (`preempt_reauction`, Findings 44-45) survive when a completion
+# is heard only by the finishing drone's comms component?
+#
+#   python experiments/run_experiment.py --config experiments/configs/comms_pr.yaml --jobs 8
+#   python experiments/comms_pr.py
+#
+# Worlds: `anomaly` (saturated, where `preempt` wins) and `anomaly_spare` (slack,
+# where re-auction wins, Finding 43). Ranges are Finding 30's; the gate (ADR 0020
+# §6) puts re-auction's reach at ~97 / 80 / 35 / 12% of full comms at R = 80 /
+# 60 / 40 / 25. Full comms is the bare world (an unbounded range reproduces it
+# exactly, test_comms.py). Relay on, trust off. Composite = ADR 0019's.
+#
+# Pre-registered 2026-11-07, before any run of this campaign. Quoted points:
+# R = 80, 60, 40 and 60 with 20% dropout ("R >= 40"); R = 25 is reported only.
+#
+#   H8a  urgency+preempt_reauction beats firm `urgency` on the composite
+#        (mean < 0, p < 0.05) at every quoted point, in both worlds.
+#   H8b  at R = 60 its composite gain over firm is at least half its full-comms
+#        gain, in both worlds.
+#   H8c  in `anomaly_spare` it beats `urgency+preempt` on the composite at every
+#        quoted point; in `anomaly` it is not significantly worse than
+#        `urgency+preempt` (no mean > 0 with p < 0.05) at any quoted point.
+#   H8d  no drone is grounded in any run, and at every point its drone-state
+#        shares are within 5 points of firm's; a point that fails is flagged as
+#        a possible operational defect before it is read.
+#
+# Reported, not hypothesised: re-auction's advantage over `preempt` in
+# `anomaly_spare` as R falls (expected to shrink with reach), against
+# preemption's gain over firm (grew in Finding 30); vs `reauction`; conflicting
+# awards, duplicate inspections and reallocations per task.
+
+name: comms_pr
+policies: [urgency, urgency+preempt, urgency+reauction, urgency+preempt_reauction]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_r80:            {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 80}}
+  anomaly_r60:            {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 60}}
+  anomaly_r40:            {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 40}}
+  anomaly_r25:            {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 25}}
+  anomaly_r60_drop:       {base: anomaly, overrides: {comms.enabled: true, comms.range_cells: 60, comms.dropout: 0.2}}
+  anomaly_spare_r80:      {base: anomaly_spare, overrides: {comms.enabled: true, comms.range_cells: 80}}
+  anomaly_spare_r60:      {base: anomaly_spare, overrides: {comms.enabled: true, comms.range_cells: 60}}
+  anomaly_spare_r40:      {base: anomaly_spare, overrides: {comms.enabled: true, comms.range_cells: 40}}
+  anomaly_spare_r25:      {base: anomaly_spare, overrides: {comms.enabled: true, comms.range_cells: 25}}
+  anomaly_spare_r60_drop: {base: anomaly_spare, overrides: {comms.enabled: true, comms.range_cells: 60, comms.dropout: 0.2}}
+
+scenarios: [anomaly, anomaly_r80, anomaly_r60, anomaly_r40, anomaly_r25, anomaly_r60_drop,
+            anomaly_spare, anomaly_spare_r80, anomaly_spare_r60, anomaly_spare_r40,
+            anomaly_spare_r25, anomaly_spare_r60_drop]

@@ -11,8 +11,10 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+import pytest
 from cause import comms
 from cause import tasks as tasks_mod
+from cause.bidding.commitment import Commitment
 from cause.config import AnomalyConfig, CommsConfig, SimConfig, TrustConfig
 from cause.sim import Simulation, build_commitment_policy, build_policy
 from cause.types import DroneState, TaskStatus
@@ -82,11 +84,11 @@ def test_a_docked_drone_is_always_in_contact() -> None:
 # -- nothing changes unless comms bind ----------------------------------------
 
 
-def _run(config: SimConfig, ticks: int = 700) -> dict:
+def _run(config: SimConfig, ticks: int = 700, commitment: str = "preempt_reserve") -> dict:
     sim = Simulation(
         config,
         policy=build_policy("urgency", config),
-        commitment_policy=build_commitment_policy("preempt_reserve", config),
+        commitment_policy=build_commitment_policy(commitment, config),
     )
     sim.run(ticks)
     return summary_of(sim)
@@ -240,3 +242,81 @@ def test_a_stranded_idle_drone_flies_back_into_contact_and_stays_biddable() -> N
     sim._step_comms()
     sim._step_idle()
     assert drone.staging is None
+
+
+# -- re-auction under comms (ADR 0020) ----------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["reauction", "preempt_reauction"])
+def test_unbounded_comms_reproduce_comms_off_under_reauction(mode: str) -> None:
+    off = _busy_world(5)
+    on = replace(off, comms=CommsConfig(enabled=True, range_cells=math.inf))
+    a, b = _run(off, commitment=mode), _run(on, commitment=mode)
+    assert a["reallocations"] > 0
+    for key in {k for k in b if k.startswith("comms_")}:
+        a.pop(key), b.pop(key)
+    assert a == b
+
+
+def _holding(sim: Simulation, drone_id: str, task, ground_knows: bool = True) -> None:
+    drone = sim.state.drones[drone_id]
+    drone.current_task_id, drone.claim_value, drone.claim_tick = task.id, 2.0, 1
+    drone.state = DroneState.MOVING
+    if ground_knows:
+        task.status, task.assigned_drone_id, task.claim_value = (
+            TaskStatus.ASSIGNED, drone_id, 2.0
+        )
+
+
+def test_a_completion_reopens_work_only_in_the_component_that_heard_it() -> None:
+    sim = Simulation(comms_on(range_cells=20.0))
+    sim.commitment = Commitment(reauction=True)
+    assets = sorted(sim.state.assets.values(), key=lambda a: a.id)
+    near = tasks_mod.create_task(sim.state, assets[0], sim.config.tasks, origin="auto")
+    far = tasks_mod.create_task(sim.state, assets[1], sim.config.tasks, origin="auto")
+    _holding(sim, "d-01", near)  # in contact
+    _holding(sim, "d-04", far)  # out of contact, ground heard the claim earlier
+    place(sim, "d-01", base_xy(sim, 5.0))
+    place(sim, "d-03", FAR)
+    place(sim, "d-04", (FAR[0] + 5, FAR[1], 0))
+    sim._freed_since_auction = {"d-03"}  # finished out there last tick
+
+    sim.state.tick = 10
+    sim._step_comms()
+    released = sim._step_reauction()
+    assert set(released) == {"d-04"}
+    assert sim.state.drones["d-01"].current_task_id == near.id
+    idx = sim.topology.index["d-04"]
+    assert far.id in sim._comp_open[idx]
+    # Ground hears nothing until a sync.
+    assert far.status == TaskStatus.ASSIGNED and far.assigned_drone_id == "d-04"
+
+
+def test_a_handover_out_of_contact_is_not_a_conflict() -> None:
+    sim = Simulation(comms_on(range_cells=20.0))
+    _, task = far_asset_task(sim)
+    _holding(sim, "d-04", task)  # ground's view: d-04 holds it at a high bid
+    task.claim_value = 9.0
+    _holding(sim, "d-03", task, ground_knows=False)  # won it from d-04 out there
+    sim._supersedes["d-03"] = (task.id, frozenset({"d-04"}))
+    sim.state.drones["d-04"].current_task_id = None
+    sim.state.drones["d-04"].state = DroneState.IDLE
+    place(sim, "d-03", base_xy(sim, 5.0))  # back in contact
+    place(sim, "d-04", FAR)  # still out
+
+    sim.state.tick = 30
+    sim._step_comms()
+    assert task.assigned_drone_id == "d-03"
+    assert sim.state.drones["d-03"].current_task_id == task.id
+    assert sim.state.conflicting_awards == 0
+    assert "d-03" not in sim._supersedes  # spent once ground heard it
+
+
+def test_reauction_under_short_range_comms_works_without_grounding() -> None:
+    config = replace(_busy_world(6), trust=TrustConfig(),
+                     comms=CommsConfig(enabled=True, range_cells=40.0))
+    firm = _run(config, ticks=1500, commitment="preempt")
+    both = _run(config, ticks=1500, commitment="preempt_reauction")
+    assert both["drones_grounded"] == 0
+    assert both["reallocations"] > firm["reallocations"]
+    assert both["tasks_completed"] >= 0.9 * firm["tasks_completed"]
