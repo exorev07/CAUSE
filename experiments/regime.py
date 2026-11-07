@@ -111,7 +111,7 @@ def figure(a: pd.DataFrame, b: pd.DataFrame, out_dir: Path) -> None:
     ax.set_xlabel("W/S of the firm fleet (wait / service), log scale")
     ax.set_ylabel("preempt vs re-auction, composite %")
     ax.text(THRESHOLD * 1.08, ax.get_ylim()[1] * 0.9, "W = S", fontsize=8, color="0.3")
-    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
     _save(fig, out_dir, "regime_map")
 
 
