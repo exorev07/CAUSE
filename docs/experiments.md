@@ -64,6 +64,7 @@ plus command log fully determines it.
 | `robustness_pr.yaml` | 800 | the two-sided rule across Finding 21's seven one-factor points plus bid noise σ = 0.1 / 0.3 (`auction.bid_noise`), pre-registered H6–H7 (Finding 45). Analyse with `robust.py` |
 | `comms_pr.yaml` | 960 | re-auction under range-limited comms (ADR 0020, Finding 46): `anomaly` and `anomaly_spare` × full, R = 80/60/40/25, R = 60 with 20% dropout, pre-registered H8a–d. Analyse with `comms_pr.py` |
 | `decommit_cost.yaml` | 1400 | decommitment cost sweep (roadmap item 18): `anomaly` and `anomaly_spare` × k = 0–160 ticks held per decommit (`commitment.decommit_cost_ticks`), firm / preempt / preempt_reserve / reauction / preempt_reauction, pre-registered H9a–e. Analyse with `decommit.py` (table + `analysis/decommit_cost.png`) |
+| `decommit_keep.yaml` | 280 | follow-up to item 18 (Finding 48): `preempt_reauction_keep` (re-auction never reopens urgent work) over the same 14 scenarios, pre-registered H10a–e; `decommit.py` pairs it with `decommit_cost/` |
 
 A campaign file may define its own scenarios as one-factor perturbations of a
 built-in one, without adding them to `SCENARIOS`:
