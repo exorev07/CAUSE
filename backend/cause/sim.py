@@ -391,6 +391,12 @@ class Simulation:
             raise ValueError(f"{self.commitment_policy.name} does not support bundles (ADR 0019)")
         if isinstance(self.commitment_policy, _NO_COMMS_COMMITMENT) and self.config.comms.enabled:
             raise ValueError(f"{self.commitment_policy.name} does not support comms (ADR 0020)")
+        self.decommit_cost = self.config.commitment.decommit_cost_ticks
+        if self.decommit_cost < 0:
+            raise ValueError("commitment.decommit_cost_ticks must be >= 0")
+        if self.decommit_cost and self.config.reservations.enabled:
+            # A held drone would miss every slot its reserved route was timed for.
+            raise ValueError("commitment.decommit_cost_ticks does not support reservations")
         # A task completed since the last auction: what a re-auction waits for.
         self._completed_since_auction = False
         # Under comms the trigger is per component instead (ADR 0020 §1): the
@@ -1437,7 +1443,14 @@ class Simulation:
         """Take a drone off the task it is flying to, and count the churn (ADR 0019 §D)."""
         self.state.reallocations += 1
         self.state.wasted_distance += drone.distance_travelled - drone.claim_distance
+        self._hold(drone)
         self._abandon(drone, reason)
+
+    def _hold(self, drone: Drone) -> None:
+        """Charge a decommit's cost: the drone holds still for k ticks, this one included."""
+        if self.decommit_cost:
+            drone.held_until = self.state.tick + self.decommit_cost
+            self.state.decommit_held_ticks += self.decommit_cost
 
     def _step_reauction(self) -> dict[str, _Held]:
         """After any completion, reopen every unstarted assignment (ADR 0019 §A).
@@ -1510,6 +1523,7 @@ class Simulation:
                 continue
             self.state.reallocations += 1
             self.state.wasted_distance += held.flown
+            self._hold(drone)
             if not self._ground_knows(drone):
                 self._hand_over(drone_id, held.task_id, notes)
             self.state.event_log.append(
@@ -2067,7 +2081,11 @@ class Simulation:
         self._pos_before = {
             d.id: (d.pos[0], d.pos[1], d.alt * spacing) for d in self.state.drones.values()
         }
+        tick = self.state.tick
         for drone in self.state.drones.values():
+            # A decommit's hold (item 18). Never delays a safety return.
+            if drone.held_until > tick and drone.state != DroneState.RETURNING:
+                continue
             arrived = drone_mod.advance(drone, dt, self.config.drones, self.ticks_per_layer)
             if arrived and drone_mod.is_repositioning(drone):
                 drone_mod.stop_reposition(drone)  # there: hold until the next decision

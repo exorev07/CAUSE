@@ -99,6 +99,8 @@ class Drone:
     # nothing ever services the drone, so it stays flagged: the manager has an
     # open recommendation even if trust later drifts back over the threshold.
     alert_open: bool = False
+    # Holds still until this tick after a decommit (`commitment.decommit_cost_ticks`).
+    held_until: int = 0
 
     speed: float = 0.8
     heading: float = 0.0  # degrees, derived from movement; for the map icon
@@ -386,6 +388,8 @@ class SimState:
     # changed the outcome, and the cells they had flown towards it.
     reallocations: int = 0
     wasted_distance: float = 0.0
+    # Ticks drones were held by decommits (`commitment.decommit_cost_ticks`).
+    decommit_held_ticks: int = 0
 
     # Bundles (ADR 0017). Zero unless a bundle resolver is on. An append is a
     # task added behind a drone's current one; a promotion is a drone starting

@@ -120,6 +120,9 @@ Order matters and is deliberate:
 5. **Movement** — advance along path, update heading; a repeated waypoint is one tick of hover;
    a waypoint on another layer is reached by climbing or descending first, `ticks_per_layer`
    per layer, billed at `drain_climb` going up (ADR 0016). Arrival needs the cell's altitude
+   A drone held by a decommit (`commitment.decommit_cost_ticks` = k, off at 0: a preempt, a
+   switch or a re-auction that changed its task holds it k ticks; winning its own task back is
+   free) does not move; a safety return is never held. Refuses reservations (roadmap item 18)
 6. **Execution** — arrival → inspecting → completion resets asset uncertainty (out of ground
    contact, the result is sensed now but queued, and resets ground's belief on delivery). With trust on, the
    drone first *reports*: a faulty sensor may miss a defect (a false clear); a cross-checked

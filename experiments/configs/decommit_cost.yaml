@@ -1,0 +1,64 @@
+# Decommitment cost sweep (roadmap item 18): where on Sandholm & Lesser's leveled-commitment
+# spectrum should a fleet sit as dropping a task gets expensive?
+#
+#   python experiments/run_experiment.py --config experiments/configs/decommit_cost.yaml --jobs 8
+#   python experiments/decommit.py
+#
+# `commitment.decommit_cost_ticks` = k: a drone taken off a task it was flying to (preempted, a
+# lost re-auction, a switch) holds k ticks before moving again, standing for re-planning and
+# re-clearance. Winning its own task back is free. k = 0 is the plain `anomaly` /
+# `anomaly_spare` world, byte-identical to every earlier run (verified on 14 runs from
+# robustness_pr, prior_commitment and comms_pr). Firm `urgency` never decommits, so k cannot
+# touch it (test_decommit_cost.py); it is rerun at every k only because the harness is a cross
+# product, and serves as each point's reference. Composite = Finding 33's (mean of the paired %
+# changes in weighted anomaly response and mean latency), paired by seed.
+#
+# Two regimes, where Finding 44 found the one-sided rules trade places: `anomaly` (saturated,
+# preemption's end) and `anomaly_spare` (slack, re-auction's end). k levels fixed in advance:
+# 0, 5, 10, 20, 40, 80 (the roadmap's) plus 160, so a crossover is likely inside the range.
+#
+# Pre-registered 2026-11-07, before any run of this campaign:
+#
+#   H9a  sanity: at k = 0, urgency+preempt_reauction beats firm on the composite (mean < 0,
+#        p < 0.05) in both regimes (Finding 44).
+#   H9b  every decommitting mode's composite advantage over firm erodes with k: Spearman rho
+#        between k and the mean composite vs firm >= 0.8, for each of the four modes in each
+#        regime.
+#   H9c  ordering of the crossover. k* (mode, regime) = the smallest k at which the mode no
+#        longer beats firm (composite mean >= 0 or p >= 0.05); "> 160" if it never stops.
+#        Modes that decommit more per task cross first:
+#        k*(reauction) <= k*(preempt_reauction) <= k*(preempt), in both regimes.
+#   H9d  Pinhey (2014, Ch. 5), as a prediction: preempt's composite advantage over
+#        preempt_reserve shrinks as k rises (Spearman rho between k and the composite of
+#        preempt_reserve vs preempt < 0), and preempt_reserve beats preempt (mean < 0,
+#        p < 0.05) at some k <= 160, both in the same regime, in at least one regime.
+#   H9e  health: no drone grounded in any run; a point that grounds one is flagged before it
+#        is read.
+#
+# Reported but not hypothesised: the best mode at each (regime, k), i.e. the regime x cost map
+# (the item's figure); the smallest k at which firm is the best (no mode beats it); reallocations
+# per task and held-tick share by k (the mechanism). Out-of-sample data for item 19.
+
+name: decommit_cost
+policies: [urgency, urgency+preempt, urgency+preempt_reserve, urgency+reauction,
+           urgency+preempt_reauction]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_k5:         {base: anomaly, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_k10:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_k20:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_k40:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_k80:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_k160:       {base: anomaly, overrides: {commitment.decommit_cost_ticks: 160}}
+  anomaly_spare_k5:   {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_spare_k10:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_spare_k20:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_spare_k40:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_spare_k80:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_spare_k160: {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 160}}
+
+scenarios: [anomaly, anomaly_k5, anomaly_k10, anomaly_k20, anomaly_k40, anomaly_k80, anomaly_k160,
+            anomaly_spare, anomaly_spare_k5, anomaly_spare_k10, anomaly_spare_k20,
+            anomaly_spare_k40, anomaly_spare_k80, anomaly_spare_k160]

@@ -437,6 +437,7 @@ class MetricsLogger:
             "wasted_distance_share": (
                 round(state.wasted_distance / total_distance, 6) if total_distance else None
             ),
+            "decommit_held_ticks": state.decommit_held_ticks,
             "bundle_appends": state.bundle_appends,
             "bundle_promotions": state.bundle_promotions,
             **trust_summary(state),

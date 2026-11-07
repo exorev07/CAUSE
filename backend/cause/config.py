@@ -191,6 +191,13 @@ class CommitmentConfig:
     # the current one by this fraction of the current bid's size. The
     # hysteresis any switching rule needs, or drones chatter between tasks.
     switch_margin: float = 0.2
+    # Decommitment cost (roadmap item 18; Sandholm & Lesser's leveled
+    # commitment): a drone taken off a task it was flying to (preempted, a
+    # lost re-auction, a switch) holds this many ticks before it moves again,
+    # standing for re-planning and re-clearance. Winning its own task back is
+    # no switch and costs nothing. 0 = a decommit only loses the flying done,
+    # the behaviour of every earlier result.
+    decommit_cost_ticks: int = 0
 
 
 @dataclass(frozen=True)
