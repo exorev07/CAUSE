@@ -328,6 +328,11 @@ class AuctionConfig:
     # Most tasks one drone may hold, the one it is on included. Read only by
     # the bundle resolvers; at 1 they reduce to greedy exactly.
     bundle_max: int = 3
+    # Error in each drone's estimate of its route (roadmap item 16, after
+    # Matarić et al. 2003): the policy sees the cost times exp(sigma * z),
+    # z ~ N(0, 1) redrawn per (drone, task, tick). Only the bid is wrong; the
+    # floor and the route flown use the true cost. 0 is off and bit-identical.
+    bid_noise: float = 0.0
 
 
 @dataclass(frozen=True)

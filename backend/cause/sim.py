@@ -33,7 +33,7 @@ from . import staging as staging_mod
 from . import tasks as tasks_mod
 from . import trust as trust_mod
 from .bidding import auction
-from .bidding.arbitrary import ArbitraryBidPolicy
+from .bidding.arbitrary import ArbitraryBidPolicy, _stable_unit_hash
 from .bidding.commitment import (
     NO_COMMITMENT,
     Commitment,
@@ -951,7 +951,8 @@ class Simulation:
         The slack covers summation order: a route's cost is summed step by
         step, the distance in one expression, and the two can differ in the
         last bits. None when even that route fails the sortie floor, so the
-        real one would too.
+        real one would too. Bid noise scales both the same way (`_noise` is
+        positive and known before A*), so the bound survives it.
         """
         start, goal = drone.cell, task.cell
         cost = max(0.0, octile_distance(start, goal) - 1e-6)
@@ -961,12 +962,28 @@ class Simulation:
         ctx = BidContext(
             observation=obs,
             task=view,
-            path_cost=cost,
+            path_cost=cost * self._noise(drone.id, task.id),
             path_length=max(abs(start[0] - goal[0]), abs(start[1] - goal[1])),
             reachable=True,
             sortie_energy=energy,
         )
         return self.policy.score(ctx)[0]
+
+    def _noise(self, drone_id: str, task_id: str) -> float:
+        """How wrong this drone's route estimate is for this task, this tick (item 16).
+
+        Log-normal, so it is positive (a lower bound times it stays a lower
+        bound, `_bound`) and median-unbiased. Drawn from a hash, never from
+        `state.rng`, so every policy still runs in the same world (ADR 0007).
+        """
+        sigma = self.config.auction.bid_noise
+        if sigma == 0.0:
+            return 1.0
+        key = (str(self.config.seed), drone_id, task_id, str(self.state.tick), "bid_noise")
+        u1 = _stable_unit_hash(*key, "a")
+        u2 = _stable_unit_hash(*key, "b")
+        z = math.sqrt(-2.0 * math.log(1.0 - u1)) * math.cos(2.0 * math.pi * u2)  # Box-Muller
+        return math.exp(sigma * z)
 
     def _route_bid(
         self,
@@ -995,7 +1012,7 @@ class Simulation:
         ctx = BidContext(
             observation=obs,
             task=view,
-            path_cost=path.flight_cost,
+            path_cost=path.flight_cost * self._noise(drone.id, task.id),
             path_length=len(path.cells),
             reachable=True,
             sortie_energy=energy,

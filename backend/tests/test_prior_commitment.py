@@ -8,6 +8,8 @@ moves task value without moving any other random stream.
 
 from __future__ import annotations
 
+import math
+import statistics
 from dataclasses import replace
 
 import pytest
@@ -282,14 +284,17 @@ class _PricedInFull:
         return self.inner.score(ctx)
 
 
-@pytest.mark.parametrize("bid_name", ["urgency", "fixed"])
-def test_lazy_pricing_changes_nothing_under_reauction(bid_name: str) -> None:
+@pytest.mark.parametrize(
+    ("bid_name", "noise"), [("urgency", 0.0), ("fixed", 0.0), ("urgency", 0.3)]
+)
+def test_lazy_pricing_changes_nothing_under_reauction(bid_name: str, noise: float) -> None:
     """Re-auction is where lazy pricing saves the most, so check it there, end to end.
 
     Pricing every bid in full (`route_monotone` off) must end in the same world:
     every summary number, every award and the same planner answers.
     """
     config = loaded()
+    config = replace(config, auction=replace(config.auction, bid_noise=noise))
     runs = []
     for lazy in (True, False):
         policy = build_policy(bid_name, config)
@@ -303,3 +308,35 @@ def test_lazy_pricing_changes_nothing_under_reauction(bid_name: str) -> None:
         runs.append((summary_of(sim), awards))
     assert runs[0] == runs[1]
     assert runs[0][1]  # the run awarded work, so the comparison means something
+
+
+# -- bid noise (roadmap item 16) ---------------------------------------------
+
+
+def test_bid_noise_is_off_by_default_and_lognormal_when_on() -> None:
+    config = loaded()
+    assert config.auction.bid_noise == 0.0
+    assert Simulation(config)._noise("d-00", "task-00001") == 1.0
+
+    noisy = Simulation(replace(config, auction=replace(config.auction, bid_noise=0.3)))
+    logs = []
+    for tick in range(200):
+        noisy.state.tick = tick
+        logs += [math.log(noisy._noise(f"d-{d:02d}", "task-00001")) for d in range(10)]
+    assert abs(statistics.fmean(logs)) < 0.05
+    assert 0.27 < statistics.stdev(logs) < 0.33
+    # Same key, same draw: a rerun reproduces it, and nothing came from state.rng.
+    assert noisy._noise("d-03", "task-00001") == noisy._noise("d-03", "task-00001")
+
+
+def test_bid_noise_reproduces_and_changes_the_run() -> None:
+    config = loaded()
+    noisy = replace(config, auction=replace(config.auction, bid_noise=0.3))
+    out = []
+    for cfg in (noisy, noisy, config):
+        sim = Simulation(cfg, policy=build_policy("urgency", cfg),
+                         commitment_policy=PreemptReauctionPolicy())
+        sim.run(400)
+        out.append(summary_of(sim))
+    assert out[0] == out[1]
+    assert out[0] != out[2]
