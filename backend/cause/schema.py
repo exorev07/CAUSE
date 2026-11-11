@@ -107,9 +107,12 @@ class DroneFrame(BaseModel):
     task_id: str | None = None
     bundle: list[str] = Field(default_factory=list)
     # The client caches paths by path_rev; `path` is omitted when unchanged,
-    # which removes the largest recurring payload item.
+    # which removes the largest recurring payload item. `path` is the whole
+    # route; `path_index` is the next waypoint, so path[path_index:] is what is
+    # left to fly. Without it a cached route goes stale as the drone advances.
     path_rev: int = 0
     path: list[LatLon] | None = None
+    path_index: int = 0
     eta_ticks: int | None = None
     flight_time_s: float = 0.0
     tasks_completed: int = 0
@@ -217,6 +220,9 @@ class StateFrame(BaseModel):
     tick: int
     sim_time_s: float
     paused: bool
+    # The live pace multiplier. Sent so a reloaded or second tab shows the real
+    # one instead of assuming 1x.
+    speed: float = 1.0
     drones: list[DroneFrame]
     assets: list[AssetFrame]
     tasks: list[TaskFrame]

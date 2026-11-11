@@ -395,10 +395,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="CAUSE", version="0.1.0", lifespan=lifespan)
 
-# The Vite dev server runs on a different port, so the browser needs CORS.
+# The Vite dev server runs on a different port, so the browser needs CORS. Any
+# local port, not just 5173: Vite moves to 5174 when 5173 is taken, and with a
+# fixed list the WebSocket still worked (no CORS) while save/replay failed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

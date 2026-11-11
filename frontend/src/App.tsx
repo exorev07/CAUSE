@@ -32,7 +32,14 @@ export default function App() {
   const [zoneCeiling, setZoneCeiling] = useState<number | null>(null);
   const layers = init?.config.grid.layers ?? 1;
   const ceiling = zoneCeiling === null ? layers - 1 : Math.min(zoneCeiling, layers - 1);
+  // Set locally on click so the button responds at once (no frames arrive while
+  // paused), then followed from the server, which owns the pace: after a reload,
+  // or a change from another tab, the button shows the real multiplier.
   const [speed, setSpeed] = useState(1);
+  const serverSpeed = state?.speed;
+  useEffect(() => {
+    if (serverSpeed !== undefined) setSpeed(serverSpeed);
+  }, [serverSpeed]);
   const [showTrails, setShowTrails] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
   const [showObstacles, setShowObstacles] = useState(true);

@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Rectangle, useMapEvents } from 'react-leaflet';
+import { NO_FLY_FILL, NO_FLY_STROKE, REGION_DRAW_COLOR } from '../lib/colors';
 import type { LatLon } from '../types';
 
 interface Props {
@@ -50,7 +51,8 @@ export function RegionSelect({ mode, onComplete }: Props) {
     };
   }, [map]);
 
-  const colour = mode === 'nofly' ? '#ef4444' : '#38bdf8';
+  const stroke = mode === 'nofly' ? NO_FLY_STROKE : REGION_DRAW_COLOR;
+  const fill = mode === 'nofly' ? NO_FLY_FILL : REGION_DRAW_COLOR;
   const bounds = useCallback((): [LatLon, LatLon] | null => {
     if (!start || !current) return null;
     return [
@@ -66,10 +68,10 @@ export function RegionSelect({ mode, onComplete }: Props) {
     <Rectangle
       bounds={live}
       pathOptions={{
-        color: colour,
+        color: stroke,
         weight: 2,
         dashArray: '6 4',
-        fillColor: colour,
+        fillColor: fill,
         fillOpacity: 0.15,
       }}
     />

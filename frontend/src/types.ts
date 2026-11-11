@@ -101,7 +101,10 @@ export interface DroneFrame {
   bundle: string[];
   /** Cache key for `path`: null path + unchanged rev means "reuse what you have". */
   path_rev: number;
+  /** The whole route, sent only when `path_rev` changes; [] once cleared. */
   path: LatLon[] | null;
+  /** Next waypoint: `path.slice(path_index)` is what is left to fly. Every tick. */
+  path_index: number;
   eta_ticks: number | null;
   flight_time_s: number;
   tasks_completed: number;
@@ -195,6 +198,8 @@ export interface StateFrame {
   tick: number;
   sim_time_s: number;
   paused: boolean;
+  /** Live pace multiplier (wall clock only; never changes a result). */
+  speed: number;
   drones: DroneFrame[];
   assets: AssetFrame[];
   tasks: TaskFrame[];

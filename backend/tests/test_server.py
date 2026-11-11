@@ -206,6 +206,67 @@ def test_path_is_cached_by_revision() -> None:
             assert drone.path is None, f"{drone.id} resent an unchanged path"
 
 
+def test_cached_path_trims_by_path_index() -> None:
+    """A route cached at one tick, sliced by a later frame's `path_index`, is what
+    the drone has left to fly. Before `path_index` the client drew the whole
+    cached route and joined the drone to its old start with a straight line."""
+    sim = make_simulation(seed=4)
+    sim.run(300)
+    cached = {d.id: d for d in commands.build_state_frame(sim).drones}
+    known = {i: d.path_rev for i, d in cached.items()}
+
+    sim.run(5)
+    checked = 0
+    for frame in commands.build_state_frame(sim, known).drones:
+        if frame.path is not None:
+            continue  # replanned: a fresh route came with this frame
+        drone = sim.state.drones[frame.id]
+        left = [sim.grid.cell_to_latlon(c) for c in drone.path[drone.path_index :]]
+        assert cached[frame.id].path is not None
+        assert cached[frame.id].path[frame.path_index :] == left
+        checked += drone.path_index > 0
+    assert checked, "no drone advanced along a cached route; the test proves nothing"
+
+
+def test_cleared_route_is_sent_empty_not_omitted() -> None:
+    """None means "unchanged". A cleared route has to arrive as [], or the client
+    keeps drawing the route the drone abandoned."""
+    sim = make_simulation(seed=4)
+    sim.run(300)
+    drone = next(d for d in sim.state.drones.values() if d.path)
+    known = {d.id: d.path_rev for d in sim.state.drones.values()}
+    # What stop_reposition does to a staging drone; done directly because no
+    # drone stages under the default idle policy.
+    drone.path, drone.path_index = [], 0
+    drone.path_rev += 1
+    frame = {d.id: d for d in commands.build_state_frame(sim, known).drones}
+    assert frame[drone.id].path == []
+
+
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [
+        ("http://localhost:5173", True),
+        ("http://localhost:5174", True),  # Vite's fallback when 5173 is taken
+        ("http://127.0.0.1:5175", True),
+        ("http://evil.example", False),
+        ("http://localhost.evil.example", False),
+    ],
+)
+def test_cors_allows_any_local_dev_port(client, origin: str, allowed: bool) -> None:
+    """Save/replay are REST calls and need CORS; the socket does not. A fixed
+    5173 list left the dashboard live but unable to save once Vite moved ports."""
+    res = client.get("/api/recording", headers={"Origin": origin})
+    assert (res.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_state_frame_reports_the_live_speed() -> None:
+    """A reloaded tab must show the server's pace, not assume 1x."""
+    sim = make_simulation(seed=4)
+    sim.speed_multiplier = 4.0
+    assert commands.build_state_frame(sim).speed == 4.0
+
+
 # -- commands -------------------------------------------------------------
 
 

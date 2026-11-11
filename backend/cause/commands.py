@@ -131,7 +131,6 @@ def build_state_frame(
     drones: list[DroneFrame] = []
     for drone in state.drones.values():
         send_path = known.get(drone.id) != drone.path_rev
-        remaining = drone.path[drone.path_index :] if send_path else None
         eta = None
         if drone.path_index < len(drone.path) and drone.speed > 0:
             eta = int(len(drone.path[drone.path_index :]) / drone.speed)
@@ -152,7 +151,12 @@ def build_state_frame(
                 task_id=drone.current_task_id,
                 bundle=list(drone.bundle),
                 path_rev=drone.path_rev,
-                path=[grid.cell_to_latlon(c) for c in remaining] if remaining else None,
+                # The whole route, so `path_index` (sent every tick) can trim the
+                # client's cached copy as the drone flies it. An empty route is
+                # sent as [], not None: None means "unchanged", and a cleared
+                # route left the abandoned one drawn.
+                path=[grid.cell_to_latlon(c) for c in drone.path] if send_path else None,
+                path_index=drone.path_index,
                 eta_ticks=eta,
                 flight_time_s=round(drone.flight_time_s, 1),
                 tasks_completed=drone.tasks_completed,
@@ -181,6 +185,7 @@ def build_state_frame(
         tick=state.tick,
         sim_time_s=round(state.tick / sim.config.tick_rate_hz, 2),
         paused=state.paused,
+        speed=sim.speed_multiplier,
         drones=drones,
         assets=[
             AssetFrame(

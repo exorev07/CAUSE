@@ -61,7 +61,10 @@ watches the window), which is what lets the sidebar slide.
   latest award (`lastAwards`), and the fleet panel shows it while the drone is still
   on that task. A fresh `init` (world rebuilt) clears it and every other cache.
 - A drone's `path` is omitted when `path_rev` is unchanged; the client reassembles
-  it from its own cache.
+  it from its own cache. It is the whole route: draw `path.slice(path_index)`, or
+  the drone is joined to its old start by a line through no-fly zones.
+- Vite moves to 5174 if 5173 is busy. The backend's CORS allows any local port, so
+  save/replay (REST) keep working; the socket never needed CORS.
 - Acks and state frames interleave on the socket: route by `type`, never by order.
 - The map draws on canvas (`preferCanvas`), so circles, lines and rectangles are not
   DOM nodes; check them by screenshot.

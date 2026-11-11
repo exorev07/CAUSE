@@ -49,6 +49,14 @@ export function batteryColor(pct: number): string {
 // ring read as one more asset, so the markers use the one colour no asset can be.
 export const SEPARATION_COLOR = '#f8fafc';
 
+// No-fly zones: the drawn zone and its preview while dragging use the same red.
+export const NO_FLY_STROKE = '#f87171';
+export const NO_FLY_FILL = '#ef4444';
+
+// A region being dragged out to flag. Neutral on purpose: it used to be cyan,
+// which is the `moving` drone colour.
+export const REGION_DRAW_COLOR = '#e2e8f0';
+
 export const SEVERITY_COLORS: Record<string, string> = {
   info: '#64748b',
   warning: '#fbbf24',

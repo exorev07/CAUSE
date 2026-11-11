@@ -76,7 +76,16 @@ Measured at **~8.7 KB**. Contains only what changes:
 `path_rev` changes**. The server keeps a per-client `{drone_id: path_rev}` map; the
 client caches the last path it saw and reuses it when `path` is `null`.
 
+`path` is the **whole** route; `path_index` (sent every tick) is the next waypoint, so
+`path[path_index:]` is what is left to fly. Draw only that: the cached route still
+holds the cells already flown, and drawing them joins the drone to its old start with
+a straight line through obstacles and no-fly zones. A cleared route arrives as `[]`,
+never `null`, since `null` means "unchanged".
+
 A client that ignores this will show trails flickering in and out.
+
+The state frame also carries `speed`, the live pace multiplier, so a reloaded tab
+shows the real one.
 
 ## `cmd` — client → server
 

@@ -23,7 +23,9 @@ import {
 import type { AssetFrame, InitFrame, LatLon, StateFrame } from '../types';
 import { RegionSelect } from './RegionSelect';
 import { DroneMarker } from './DroneMarker';
-import { SEPARATION_COLOR, uncertaintyColor } from '../lib/colors';
+import {
+  NO_FLY_FILL, NO_FLY_STROKE, SEPARATION_COLOR, uncertaintyColor,
+} from '../lib/colors';
 
 /** Re-frames the view on the whole grid. Panning away is easy; getting back is not. */
 function FitGridButton({ bounds }: { bounds: [LatLon, LatLon] }) {
@@ -249,10 +251,10 @@ export function SimMap({
           key={zone.id}
           positions={zone.polygon}
           pathOptions={{
-            color: '#f87171',
+            color: NO_FLY_STROKE,
             weight: 1.5,
             dashArray: '5 4',
-            fillColor: '#ef4444',
+            fillColor: NO_FLY_FILL,
             fillOpacity: 0.18,
           }}
         >
@@ -350,14 +352,18 @@ export function SimMap({
           dynamic replanning made visible. */}
       {showPaths &&
         state?.drones.map((drone) => {
-          if (!drone.path || drone.path.length < 2) return null;
+          // Only what is left: the cached route still holds the cells already
+          // flown, and drawing those joins the drone to its old start point
+          // with a straight line, through obstacles and no-fly zones.
+          const ahead = drone.path?.slice(drone.path_index) ?? [];
+          if (ahead.length === 0) return null;
           const isSelected = selectedDrone === drone.id;
           // With a selection active, other routes recede rather than disappear.
           if (selectedDrone && !isSelected) {
             return (
               <Polyline
                 key={`path-${drone.id}`}
-                positions={[drone.pos, ...drone.path]}
+                positions={[drone.pos, ...ahead]}
                 pathOptions={{
                   color: '#22d3ee',
                   weight: 1,
@@ -371,7 +377,7 @@ export function SimMap({
           return (
             <Polyline
               key={`path-${drone.id}`}
-              positions={[drone.pos, ...drone.path]}
+              positions={[drone.pos, ...ahead]}
               pathOptions={{
                 color: isSelected ? '#fde047' : '#22d3ee',
                 weight: isSelected ? 2.5 : 1.3,
