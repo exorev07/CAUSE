@@ -1,0 +1,64 @@
+# Cost-aware two-sided commitment (ADR 0023): `preempt_reauction` with each decommit's hold
+# priced where the decommit is chosen. Can one rule, told only k, follow the best mode along
+# Finding 47's cost axis, from the two-sided rule at k = 0 to firm commitment at large k?
+#
+#   python experiments/run_experiment.py --config experiments/configs/decommit_priced.yaml --jobs 8
+#   python experiments/decommit_priced.py
+#
+# The mode: preempt only if k + flight(drone -> urgent task) is earlier than the soonest a
+# busy drone could finish its job and get there (octile, optimistic); in the auction, a
+# drone the re-auction released pays k ticks of delay to take anything but its own task
+# back, a bid on a released task pays k for the holder it would displace, and a held drone
+# pays its remaining hold. At k = 0 every lead is 0, so only the preempt gate differs.
+#
+# Paired by seed with data/runs/decommit_cost/ (firm `urgency` and the four modes) and
+# data/runs/decommit_keep/ (`preempt_reauction_keep`). Same 14 worlds, 20 seeds, 4000 ticks.
+# Composite = ADR 0019's (prior.composite).
+#
+# Scratch gate (data/runs/scratch_cost/, seeds 1-5, not citable) passed G1-G3 on
+# 2026-11-11: k = 0 +0.0% vs the two-sided rule in both regimes; vs firm -7.3% (k = 20,
+# `anomaly`), -2.7% (k = 40, `anomaly_spare`); within +3.3% of firm at k >= 80.
+#
+# Pre-registered 2026-11-11, before any run of this campaign (seeds 1-20, so seeds 1-5 rerun
+# the gate's worlds; they are included, not excluded):
+#
+#   H12a  k = 0 non-inferiority: composite vs urgency+preempt_reauction has mean < +3% in
+#         both regimes.
+#   H12b  beats firm while decommits are cheap-to-moderate: composite vs firm mean < 0 and
+#         p < 0.05 at every k <= 20, in both regimes. (No existing mode does at k = 20 in
+#         `anomaly`; Findings 47-48.)
+#   H12c  never meaningfully worse than firm: composite vs firm mean < +5% at every k in both
+#         regimes.
+#   H12d  beats the cost-blind rule where it fails: composite vs urgency+preempt_reauction
+#         mean < 0 and p < 0.05 at every k >= 40, in both regimes.
+#   H12e  tracks the per-cost oracle: at each (regime, k), composite vs the best of the six
+#         existing modes at that point (firm, preempt, preempt_reserve, reauction,
+#         preempt_reauction, preempt_reauction_keep; best = lowest mean composite vs firm)
+#         has mean < +3%, at all 14 points.
+#   H12f  health: no drone grounded in any run.
+#
+# Reported, not hypothesised: reallocations and preemptions per task by k, held-tick share,
+# completion; the regime x cost figure with the priced curve added.
+
+name: decommit_priced
+policies: [urgency+preempt_reauction_cost]
+seeds: 20
+ticks: 4000
+
+define_scenarios:
+  anomaly_k5:         {base: anomaly, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_k10:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_k20:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_k40:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_k80:        {base: anomaly, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_k160:       {base: anomaly, overrides: {commitment.decommit_cost_ticks: 160}}
+  anomaly_spare_k5:   {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 5}}
+  anomaly_spare_k10:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 10}}
+  anomaly_spare_k20:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 20}}
+  anomaly_spare_k40:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 40}}
+  anomaly_spare_k80:  {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 80}}
+  anomaly_spare_k160: {base: anomaly_spare, overrides: {commitment.decommit_cost_ticks: 160}}
+
+scenarios: [anomaly, anomaly_k5, anomaly_k10, anomaly_k20, anomaly_k40, anomaly_k80, anomaly_k160,
+            anomaly_spare, anomaly_spare_k5, anomaly_spare_k10, anomaly_spare_k20,
+            anomaly_spare_k40, anomaly_spare_k80, anomaly_spare_k160]

@@ -14,13 +14,14 @@ import pytest
 from cause.bidding.commitment import (
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionCostPolicy,
     PreemptReauctionKeepPolicy,
     PreemptReauctionPolicy,
     ReauctionPolicy,
 )
 from cause.config import AnomalyConfig, SimConfig
 from cause.sim import Simulation, build_policy
-from cause.types import DroneState
+from cause.types import DroneState, Task
 
 
 def loaded(k: int, seed: int = 3) -> SimConfig:
@@ -79,7 +80,8 @@ def test_refuses_negative_cost_and_reservations() -> None:
 
 @pytest.mark.parametrize(
     "policy",
-    [PreemptPolicy(), ReauctionPolicy(), OpportunismPolicy(), PreemptReauctionPolicy()],
+    [PreemptPolicy(), ReauctionPolicy(), OpportunismPolicy(), PreemptReauctionPolicy(),
+     PreemptReauctionCostPolicy()],
 )
 def test_charged_once_per_reallocation_and_held_drones_stay_put(policy) -> None:
     k = 20
@@ -157,3 +159,68 @@ def test_keep_mode_is_otherwise_the_two_sided_rule() -> None:
     config = replace(SimConfig(seed=1), auction=replace(SimConfig().auction, resolver="cbba"))
     with pytest.raises(ValueError, match="ADR 0019"):
         Simulation(config, commitment_policy=PreemptReauctionKeepPolicy())
+
+
+# -- the cost-aware two-sided rule (ADR 0023) ----------------------------------
+
+
+class LeadSpy(Simulation):
+    """Records every hold lead the auction priced."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.leads: list[float] = []
+
+    def _hold_lead(self, drone, task) -> float:
+        lead = super()._hold_lead(drone, task)
+        self.leads.append(lead)
+        return lead
+
+
+def run_mode(policy, k: int, ticks: int = 1500, cls=Simulation):
+    config = loaded(k)
+    sim = cls(config, policy=build_policy("urgency", config), commitment_policy=policy)
+    sim.run(ticks)
+    return sim
+
+
+def test_priced_mode_charges_nothing_at_zero_cost() -> None:
+    sim = run_mode(PreemptReauctionCostPolicy(), 0, cls=LeadSpy)
+    assert sim.leads and set(sim.leads) == {0.0}
+    assert sim.state.reallocations > 0  # it still re-auctions and preempts
+
+
+def test_cost_blind_modes_never_price_holds() -> None:
+    sim = run_mode(PreemptReauctionPolicy(), 40, cls=LeadSpy)
+    assert sim.leads and set(sim.leads) == {0.0}
+
+
+def test_priced_mode_prices_holds_once_they_cost_time() -> None:
+    sim = run_mode(PreemptReauctionCostPolicy(), 40, cls=LeadSpy)
+    assert any(lead >= 40 for lead in sim.leads)
+
+
+def test_priced_mode_decommits_far_less_when_holds_are_long() -> None:
+    blind = run_mode(PreemptReauctionPolicy(), 160).state.reallocations
+    priced = run_mode(PreemptReauctionCostPolicy(), 160).state.reallocations
+    assert priced * 5 < blind  # Finding 47's churn loop: 5.9 per task at k = 160
+
+
+def test_priced_mode_is_firm_when_a_hold_never_pays() -> None:
+    sim = run_mode(PreemptReauctionCostPolicy(), 100_000)
+    assert sim.state.preemptions == 0
+    assert sim.state.reallocations == 0
+
+
+def test_soonest_free_is_inf_with_nobody_busy() -> None:
+    sim = Simulation(loaded(0), commitment_policy=PreemptReauctionCostPolicy())
+    asset = next(iter(sim.state.assets.values()))
+    task = Task(id="t", asset_id=asset.id, cell=asset.cell, info_value=1.0)
+    assert all(d.current_task_id is None for d in sim.state.drones.values())
+    assert sim._soonest_free(task, exclude="") == float("inf")
+
+
+def test_priced_mode_refuses_bundles() -> None:
+    config = replace(SimConfig(seed=1), auction=replace(SimConfig().auction, resolver="cbba"))
+    with pytest.raises(ValueError, match="ADR 0019"):
+        Simulation(config, commitment_policy=PreemptReauctionCostPolicy())

@@ -44,6 +44,11 @@ class Commitment:
     # Whether a re-auction may reopen a claim on urgent work. True is ADR 0019's
     # rule; False keeps it, as preemption and switching always have (Finding 47).
     reauction_urgent: bool = True
+    # Price the decommit hold (`decommit_cost_ticks`) into every decommit choice:
+    # preempt only when the pulled drone, hold included, beats the soonest busy
+    # drone to the urgent task; re-auction bids carry the holds they would cause.
+    # At k = 0 the re-auction half is exactly `preempt_reauction`'s (ADR 0023).
+    price_holds: bool = False
 
 
 # No reserve, no preemption: the behaviour every result before ADR 0011 used.
@@ -160,6 +165,22 @@ class PreemptReauctionKeepPolicy:
 
     def decide(self, ctx: CommitmentContext) -> Commitment:
         return Commitment(preempt=True, reauction=True, reauction_urgent=False)
+
+
+class PreemptReauctionCostPolicy:
+    """`preempt_reauction` that decommits only when the gain beats the hold (ADR 0023).
+
+    Finding 47: once a decommit costs k ticks, the cost-blind two-sided rule
+    loses to firm from about a quarter of a task's latency. This mode keeps both
+    mechanisms but charges each decommit its hold where the choice is made, so
+    it should behave like `preempt_reauction` when k is small and like firm
+    commitment when k is large, without being told which regime it is in.
+    """
+
+    name = "preempt_reauction_cost"
+
+    def decide(self, ctx: CommitmentContext) -> Commitment:
+        return Commitment(preempt=True, reauction=True, price_holds=True)
 
 
 class OpportunismPolicy:

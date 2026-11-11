@@ -44,6 +44,7 @@ from .bidding.commitment import (
     NoCommitmentPolicy,
     OpportunismPolicy,
     PreemptPolicy,
+    PreemptReauctionCostPolicy,
     PreemptReauctionKeepPolicy,
     PreemptReauctionPolicy,
     PreemptReservePolicy,
@@ -120,12 +121,15 @@ COMMITMENT_POLICIES: dict[str, type] = {
     "preempt_reauction": PreemptReauctionPolicy,
     # The same, but re-auction keeps urgent claims (Finding 47 follow-up).
     "preempt_reauction_keep": PreemptReauctionKeepPolicy,
+    # The same, with each decommit's hold priced where it is chosen (ADR 0023).
+    "preempt_reauction_cost": PreemptReauctionCostPolicy,
 }
 
 # Commitment modes that refuse bundles (ADR 0019 §A): their release and switch
 # steps assume one view of every assignment, and a bundle tail is a second one.
 _NO_BUNDLE_COMMITMENT = (
-    ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy, PreemptReauctionKeepPolicy
+    ReauctionPolicy, OpportunismPolicy, PreemptReauctionPolicy, PreemptReauctionKeepPolicy,
+    PreemptReauctionCostPolicy,
 )
 # Re-auction runs per comms component (ADR 0020); opportunism's announcements
 # still come from ground's ledger, so it alone refuses comms.
@@ -402,6 +406,8 @@ class Simulation:
         if self.decommit_cost and self.config.reservations.enabled:
             # A held drone would miss every slot its reserved route was timed for.
             raise ValueError("commitment.decommit_cost_ticks does not support reservations")
+        # This tick's re-auction releases, while its auction runs (ADR 0023).
+        self._released_now: dict[str, _Held] = {}
         # A task completed since the last auction: what a re-auction waits for.
         self._completed_since_auction = False
         # Under comms the trigger is per component instead (ADR 0020 §1): the
@@ -627,8 +633,10 @@ class Simulation:
         """Steps 2c-8, under whatever `self.commitment` now holds."""
         dt = self.config.dt
         released = self._step_reauction()   # 2b2
+        self._released_now = released       # read by _hold_lead during step 3
         self._step_reservations()           # 2c
         awards = self._step_auction()       # 3
+        self._released_now = {}
         self._settle_reauction(released)    # 3a
         self._step_preempt()                # 3b
         self._step_switch()                 # 3b2
@@ -1078,13 +1086,18 @@ class Simulation:
                 continue  # withdrawn for servicing (ADR 0012)
             for task in open_tasks:
                 if not lazy:
-                    bid = self._price(drone, task, obs, obs, drone.cell, topping_up)
+                    bid = self._price(
+                        drone, task, obs, obs, drone.cell, topping_up,
+                        lead_ticks=self._hold_lead(drone, task),
+                    )
                     if bid is not None:
                         bids.append(bid)
                     continue
                 view = self._admit(drone, task, obs, topping_up)
                 if view is None:
                     continue
+                # Bounded with no lead: a lead only lowers a route-monotone
+                # bid, so the bound stays an upper bound.
                 bound = self._bound(drone, task, view, obs)
                 if bound is not None:
                     handle = (drone, task, view, obs)
@@ -1092,7 +1105,9 @@ class Simulation:
 
         def evaluate(c: auction.Candidate) -> Bid | None:
             drone, task, view, obs = c.handle
-            return self._route_bid(drone, task, view, obs, drone.cell)
+            return self._route_bid(
+                drone, task, view, obs, drone.cell, lead_ticks=self._hold_lead(drone, task)
+            )
 
         if lazy:
             awards, bids = auction.resolve_lazy(pairs, evaluate)
@@ -1113,6 +1128,57 @@ class Simulation:
         for award in awards:
             self._assign(award)
         return awards
+
+    def _hold_lead(self, drone: Drone, task: Task) -> float:
+        """Ticks of decommit hold this award would cost, priced as delay (ADR 0023).
+
+        0.0 unless the commitment prices holds, and always 0.0 at k = 0, so the
+        auction is then exactly the cost-blind one. Three parts: a held drone
+        cannot move until its hold ends; a drone this tick's re-auction released
+        is held k ticks if it takes anything but its own task back; and taking a
+        released task from its holder holds that holder k ticks, which the
+        taker pays for, so a switch has to beat the hold it causes.
+        """
+        if not self.commitment.price_holds or not self.decommit_cost:
+            return 0.0
+        k = float(self.decommit_cost)
+        own = self._released_now.get(drone.id)
+        if own is not None and own.task_id != task.id:
+            lead = k
+        else:
+            lead = float(max(0, drone.held_until - self.state.tick))
+        if any(h.task_id == task.id for d, h in self._released_now.items() if d != drone.id):
+            lead += k
+        return lead
+
+    def _soonest_free(self, task: Task, exclude: str) -> float:
+        """Ticks until a busy drone other than `exclude` could reach `task` (ADR 0023).
+
+        Finish its current job (remaining hold, flight, inspection), then fly
+        over. Octile distances, so the estimate is optimistic and the gate it
+        feeds errs towards not preempting. inf when no drone is busy.
+        """
+        speed = self.config.drones.speed
+        tick = self.state.tick
+        best = math.inf
+        for d in self.state.drones.values():
+            if d.id == exclude or d.current_task_id is None:
+                continue
+            current = self.state.tasks.get(d.current_task_id)
+            if current is None:
+                continue
+            if d.state == DroneState.MOVING:
+                busy = (
+                    max(0, d.held_until - tick)
+                    + octile_distance(d.cell, current.cell) / speed
+                    + current.inspection_duration
+                )
+            elif d.state == DroneState.INSPECTING:
+                busy = float(d.inspect_ticks_left)
+            else:
+                continue
+            best = min(best, busy + octile_distance(current.cell, task.cell) / speed)
+        return best
 
     def _bundle_round(
         self, free: list[Drone], open_tasks: list[Task], leave_charger: float
@@ -1434,6 +1500,12 @@ class Simulation:
                     best, best_cost = drone, path.flight_cost
             if best is None:
                 continue
+            if self.commitment.price_holds:
+                # Pull only if the drone, hold included, gets there before the
+                # soonest busy drone could; otherwise the hold buys nothing.
+                arrival = self.decommit_cost + best_cost / self.config.drones.speed
+                if arrival >= self._soonest_free(task, best.id):
+                    continue
             if holder is not None:
                 # Out of the holder's tail, with everything after it: those were
                 # priced from this task's end.
