@@ -70,9 +70,13 @@ task fall to 0 as k grows, so the rule becomes firm commitment by itself.
 - If H12 holds, Claim 1's boundary becomes a design result: the cost-blind two-sided rule
   needs cheap decommits, a cost-aware one does not, and one rule told only k follows the best
   mode along the cost axis.
-- Leveled commitment (Sandholm & Lesser) prices decommitment with a penalty the decommitting
-  agent pays; here the price is a physical hold, and it is charged both to the drone that
-  switches and to the switch that displaces another drone. Cite as the lineage; do not claim
-  the idea of pricing decommitment.
+- **Prior art (seventh literature pass, 2026-11-11):** pricing decommitment is established:
+  leveled commitment (Sandholm & Lesser 2001), a decommitment fee inside second-price bids
+  (Dai, Sycara et al. 2009), UAV swaps and preemption gated on a switching threshold (Ahmed et
+  al. 2005; Dou et al. 2025), cooperative agents weighing a decommit's impact on others (Van
+  Dyne & Tsatsoulis 2010), and ambulance dispatch rules that preempt only when it saves time.
+  The rule is not the contribution. The contribution is the measurement: across a 32x range of
+  decommitment cost, the cost-blind two-sided rule falls up to 450% behind firm commitment and
+  the cost-aware one never more than ~2%.
 - The mode needs k. An operator who does not know k must estimate it; the campaign does not
   test a misestimated k (future work, one sentence).
