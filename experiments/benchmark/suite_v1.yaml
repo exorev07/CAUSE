@@ -1,0 +1,191 @@
+# CAUSE commitment benchmark, suite v1 (ADR 0022). FROZEN: never edit this file.
+# A change to any world is a new file, suite_v2.yaml.
+#
+#   python experiments/benchmark.py check     # every world still hashes to its sha256
+#   python experiments/benchmark.py run --strategy urgency+<yours> --jobs 8
+#   python experiments/benchmark.py score
+#
+# 37 worlds in four groups, seeds 1-20, 4000 ticks each. Overrides are flat dotted paths
+# into SimConfig (no `base:`), so the suite does not depend on run_experiment.SCENARIOS.
+# sha256 is the hash of the resolved SimConfig with seed 0 (benchmark.config_hash); a
+# config default that moves any world fails `check` and backend/tests/test_benchmark.py.
+#
+# The bid function is held at `urgency` (ADR 0019: the benchmark measures commitment, not
+# scoring). Every strategy is scored against `reference` by ADR 0019's composite, paired
+# by seed. The six strategies are the published ones:
+#   urgency                     firm commitment (Contract Net)
+#   urgency+opportunism         switch when another task bids 20% better (Østergaard 2001)
+#   urgency+reauction           every completion reopens every unstarted assignment
+#                               (Nanjanath & Gini 2010; Heap & Pagnucco 2012)
+#   urgency+preempt             drop routine work for an urgent task nobody idle took
+#                               (Doucette et al. 2016; ADR 0011)
+#   urgency+preempt_reauction   both of the above (Findings 44-49)
+#   urgency+cbba                CBBA task bundles, replanned (Choi et al. 2009; ADR 0017)
+# Opportunism and CBBA refuse range-limited comms (ADRs 0017, 0020): n/a in `comms`.
+#
+# Groups: `regimes` (ADR 0019), `robustness` (roadmap item 16: one-factor changes of
+# `anomaly` plus bid noise), `comms` (item 17: range R in cells, dropout), `regime_map`
+# (item 19: fleet, asset count, decay rate and inspection time).
+
+name: benchmark_v1
+title: CAUSE commitment suite v1
+ticks: 4000
+seeds: 20
+reference: urgency
+strategies: [urgency, urgency+opportunism, urgency+reauction, urgency+preempt,
+             urgency+preempt_reauction, urgency+cbba]
+groups: [regimes, robustness, comms, regime_map]
+
+scenarios:
+  # --- regimes ----------------------------------------------------------------
+  anomaly:
+    group: regimes
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004}
+    sha256: de6b5556b3796312890bf400990b6c967492f592492da942ba76535e5e34cda1
+  anomaly_spare:
+    group: regimes
+    overrides: {anomalies.rate: 0.01}
+    sha256: a9d26b70452e466d6f85c064090389f055dc72a02b537c8eb6e642e5fcebfea7
+  anomaly_sparse:
+    group: regimes
+    overrides: {anomalies.rate: 0.01, drones.count: 5}
+    sha256: 55609bf81fcf6ae031bbcfd542db394e5b4dbb207ef2b7c6d7e0003b93bf73dc
+  anomaly_scarce:
+    group: regimes
+    overrides: {anomalies.rate: 0.01, drones.charge_rate: 0.3, drones.drain_move: 0.08}
+    sha256: f6ed286ae0449e06c8bc55934d4183fceb7fc6c3cf9af8835890399c95f5daa6
+  # --- robustness -------------------------------------------------------------
+  rate_005:
+    group: robustness
+    overrides: {anomalies.rate: 0.005, assets.count: 110, assets.uncertainty_rate_max: 0.004}
+    sha256: 9723437a0fb3c194fbfc930e88bbcf3eaab3b33bac16b74de3365a55b153a457
+  rate_02:
+    group: robustness
+    overrides: {anomalies.rate: 0.02, assets.count: 110, assets.uncertainty_rate_max: 0.004}
+    sha256: 98b76c93162343a359d3b80a30f19fec0507176f09f9cd38749bb73dd4efc9c6
+  spike_low:
+    group: robustness
+    overrides: {anomalies.magnitude_max: 0.5, anomalies.magnitude_min: 0.2, anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004}
+    sha256: 8a0827c46742afecb1fdcc07a864b2a3d3638e6e556ab3107cd3cba447b46373
+  spike_high:
+    group: robustness
+    overrides: {anomalies.magnitude_max: 1.0, anomalies.magnitude_min: 0.6, anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004}
+    sha256: 60a2fa93f40a63427eeae05724d2e20b56b54ac31cfdbfc377fe9c829241b965
+  fleet_5:
+    group: robustness
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 5}
+    sha256: e85263e7e7ed75b2de33954ea7275f032912b1b4908d7506399c6cd62d0deef0
+  fleet_15:
+    group: robustness
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 15}
+    sha256: 3b5be532ab8005033c4d060bf00b5a57b861d8f811db46058b8ee1184f07d37f
+  load_80:
+    group: robustness
+    overrides: {anomalies.rate: 0.01, assets.count: 80, assets.uncertainty_rate_max: 0.004}
+    sha256: 46596ad04ac9aa747a8afd5df30ecadf68b5f1eba7e2dcb3a0d60c9ddbd18ad8
+  noise_10:
+    group: robustness
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, auction.bid_noise: 0.1}
+    sha256: cc1423822cf4b50667dd6abbca86fd5c7a6b7986ca86aa413f31020ae7fa9da4
+  noise_30:
+    group: robustness
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, auction.bid_noise: 0.3}
+    sha256: 9f7952feb493a82ba6a6bcc584aca17b91ca63815ded5aaeac1cba66d7dcb91d
+  # --- comms ------------------------------------------------------------------
+  anomaly_r80:
+    group: comms
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, comms.enabled: true, comms.range_cells: 80}
+    sha256: 036c67dd37a97c49eeb2abd10884305f3fe33363396e697abaf253075d4f886e
+  anomaly_r60:
+    group: comms
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, comms.enabled: true, comms.range_cells: 60}
+    sha256: c21f838697e71f7a78be27687b01cf2ac6f9176027df9fd8d5325d28e50b79ec
+  anomaly_r40:
+    group: comms
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, comms.enabled: true, comms.range_cells: 40}
+    sha256: c481e3ed9503f9a402a5d82f572336fb3791284f829e5f2cb19cf42bf390292e
+  anomaly_r25:
+    group: comms
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, comms.enabled: true, comms.range_cells: 25}
+    sha256: 4d63bea26070326fcc75ec906cca8d31b517af2b530160d22d05e841aadc2a2a
+  anomaly_r60_drop:
+    group: comms
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, comms.dropout: 0.2, comms.enabled: true, comms.range_cells: 60}
+    sha256: d6316c8cf45af99e477cd945cd801cffdbf845bf167e72d6b4c71bc372038adb
+  anomaly_spare_r80:
+    group: comms
+    overrides: {anomalies.rate: 0.01, comms.enabled: true, comms.range_cells: 80}
+    sha256: 3c3b632795182cd92620f63c318260c690312182e7994df2a0a060ac4f97d25b
+  anomaly_spare_r60:
+    group: comms
+    overrides: {anomalies.rate: 0.01, comms.enabled: true, comms.range_cells: 60}
+    sha256: ab91c13b2abe913d81fe62a1ce04d47ff183f65fff70d27095ae197d4251d78d
+  anomaly_spare_r40:
+    group: comms
+    overrides: {anomalies.rate: 0.01, comms.enabled: true, comms.range_cells: 40}
+    sha256: aeedc851dd9e5d40b4c07ef8681b6e0d08de808a8785c163b93c5175dac0f21d
+  anomaly_spare_r25:
+    group: comms
+    overrides: {anomalies.rate: 0.01, comms.enabled: true, comms.range_cells: 25}
+    sha256: ec70b2d327ce7c04df248ba5a53679162f79f37a848d232fa2b1f1672fe7a5ab
+  anomaly_spare_r60_drop:
+    group: comms
+    overrides: {anomalies.rate: 0.01, comms.dropout: 0.2, comms.enabled: true, comms.range_cells: 60}
+    sha256: 3ade342e0abf365317447ca15d6a3a3a58568e3f0f53f9b0080862cf0bbd4231
+  # --- regime_map -------------------------------------------------------------
+  fleet_7:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 7}
+    sha256: 50e373e1a98090237debb70067de4f922789ca28c0ce24fef882586ef2c4bdd2
+  fleet_9:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 9}
+    sha256: 5493a67ec1ae7cabeb938aeb2d43de08fdfd04c280ffca8acaca7a9c5e3b4d43
+  fleet_11:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 11}
+    sha256: 03c9d83cb52058bea42ceb67edb2bc4f37f54eac149f89343f697eaeabeaf0a8
+  fleet_13:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 13}
+    sha256: e7be0fd45afd707f2b6a688d3a911c99437df47e73380880c3e64da8f2070d76
+  fleet_16:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110, assets.uncertainty_rate_max: 0.004, drones.count: 16}
+    sha256: ac19993a9dcc44fdc4889cae2de9bfdb62a8e91ed7f8997dc532e2347d52a7a7
+  assets_90:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 90}
+    sha256: 733b83c161c10b35099c6b4f8873a36de29b8d393ef21ed14d725f53e0f46d47
+  assets_110:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 110}
+    sha256: 1d331d08d62461a955ff7894570d80298f796f8f01f46c1b42db4250a4b35a76
+  assets_130:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 130}
+    sha256: a15bfb002d30f7525919ffe80fcf16dec8aec4801c5b40ff1e9d7310c3d47cde
+  assets_150:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.count: 150}
+    sha256: 5df3ea272bf0dd880f83b2f1eee6e1788b513a90120b3e19f9566b449c807f7f
+  decay_35:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.uncertainty_rate_max: 0.0035}
+    sha256: 1e4f43dad60ea30d0ce0e75b816338c75ca64540b95b115e675dffdb49a989b2
+  decay_50:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, assets.uncertainty_rate_max: 0.005}
+    sha256: 5896e085c75e1cc3a8d282421943e8a7bf5903c040e3aee8ea7ccac311d979e1
+  inspect_30:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, tasks.inspection_duration: 30}
+    sha256: 3f4e63f9fb04179647e6a494fc1cdaeeb254163775d9a3e9b2d079184db0f223
+  inspect_40:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, tasks.inspection_duration: 40}
+    sha256: 5be0450bc5d0d6f1f0ead661433f274a215984aee1bcd8bce1fb6b09a7d767a1
+  inspect_60:
+    group: regime_map
+    overrides: {anomalies.rate: 0.01, tasks.inspection_duration: 60}
+    sha256: 91d1e05b8460be7f4a7a4cad54cd65bfa5b51605137f0a790064e24d9f24e239

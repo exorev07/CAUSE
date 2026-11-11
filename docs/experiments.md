@@ -78,6 +78,28 @@ define_scenarios:
 Names may not shadow a built-in scenario, and every override is validated before
 any run starts.
 
+## The benchmark suite (ADR 0022)
+
+`experiments/benchmark/suite_v1.yaml` freezes 37 of the worlds above (the four ADR 0019
+regimes and the `robustness_pr`, `comms_pr` and `regime_map` points) as a benchmark for
+commitment strategies; `experiments/benchmark.py` runs and scores it into
+`data/runs/benchmark_v1/` (`leaderboard.md`, `leaderboard.csv`, `leaderboard.png`). The
+README has the scoring rule and how to add a strategy. `import` reuses stored runs from
+those campaigns only when their `config.json` matches the suite exactly; `verify`
+re-simulates a sample and requires byte-identical output. Never edit `suite_v1.yaml`: a
+changed world is `suite_v2.yaml`.
+
+## Regenerating every table
+
+```bash
+python experiments/reproduce.py          # every citable readout, from the stored runs
+python experiments/reproduce.py --list   # which campaign and script each one uses
+```
+
+No simulation (bar the PPO scorer's 3-seed sanity check). Logs and an index of what
+ran, failed or was missing go to `data/runs/reproduce/`. A new citable campaign gets a
+`Readout` entry in `reproduce.py`'s registry when its readout script is written.
+
 ## Policies
 
 Weakest first. The gap between consecutive rows is what each comparison
