@@ -90,7 +90,8 @@ Order matters and is deliberate:
 2b. **Commitment** — every K ticks, `commitment_policy.decide()` sets the reserve and preemption
    settings from fleet-level signals (ADR 0011). `tick()` is `begin_tick()` (1–2a), this step,
    then `finish_tick()` (2b2–8); the RL env calls the same three pieces so it can stop here
-2b2. **Re-auction** (ADR 0019; `reauction`, `preempt_reauction`, `preempt_reauction_keep`) — if a
+2b2. **Re-auction** (ADR 0019; `reauction`, `preempt_reauction`, `preempt_reauction_keep`,
+   `preempt_reauction_cost`) — if a
    task completed since the last auction, every drone flying to unstarted work releases it (under
    `preempt_reauction_keep`, `Commitment.reauction_urgent = False`, urgent work is kept: Finding 48),
    before reservations; after the auction (3a)
@@ -110,6 +111,11 @@ Order matters and is deliberate:
    (a routine award that would eat into the reserve is refused; urgent work never is)
 3b. **Preempt** — if on, an urgent task nobody idle took may pull the nearest drone off
    routine work; sortie floor first, the routine task reopened. Only a drone that knows the task
+   is open can be pulled (ADR 0013). Under `preempt_reauction_cost` (`Commitment.price_holds`,
+   ADR 0023) a decommit's hold is priced where it is chosen: preempt only if the drone, hold
+   included, beats `_soonest_free` (the soonest busy drone) to the task; and in step 3 a bid
+   carries `_hold_lead` ticks in `lead_cells` (a released drone switching, a released task
+   changing hands, a held drone's remaining hold). 0 at k = 0, so the auction is then unchanged
 3b2. **Switch** (ADR 0019, `opportunism` only) — a task newly open since the last step (and
    not taken by an idle drone) is offered to drones flying to routine work; one switches if it
    bids better by `commitment.switch_margin`. Floor first, urgent work never dropped, largest gain first

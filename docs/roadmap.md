@@ -199,6 +199,23 @@ after the cleanup and items 6b–10 (9 removed). Together the list is ~8–12 da
 available, so CBBA, the riskiest, goes last and is the one to cut if the paper's
 November start is at risk. Neither is a novelty claim (ADR 0005).
 
+## Open follow-ups after item 21 (not scheduled; paper first)
+
+Each is small and none is needed for the paper; list them in its Future Work instead of
+building them unless a reviewer asks.
+
+- **Misestimated k.** `preempt_reauction_cost` is told the true decommit cost. Sweep the
+  assumed k against the true one (e.g. ×0.5 / ×2) to show how sensitive it is. ~1 h of runs.
+- **Cost-aware rule on the benchmark.** Score it on `benchmark_v1` as a seventh strategy
+  (all k = 0, so expected ≈ `preempt_reauction`; the oracle check says the headroom is ≤ 0.2%).
+  Never edit `suite_v1.yaml`; a new strategy is scored on the frozen worlds as they are.
+- **Under range-limited comms.** Allowed but untested; `_soonest_free` reads every drone's
+  state, which a ground station out of contact would not have.
+- **With a reserve.** H12e's one miss is `preempt_reserve` at `anomaly_spare` k = 80; a
+  cost-aware rule with one held-back drone might close it.
+- **6b, real OpenStreetMap assets near Raipur** (parked): realism for the paper's setting,
+  changes no result.
+
 ## Deferred items → the seam that supports them
 
 Nothing here should be built early. Each already has a seam, so landing it later
