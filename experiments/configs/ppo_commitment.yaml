@@ -6,7 +6,7 @@
 #   python experiments/rl/score_ppo.py --runs data/runs/ppo_commitment
 #
 # `urgency+learned` loads experiments/rl/commitment_ppo.npz (override with
-# CAUSE_COMMITMENT_WEIGHTS). Pre-registered in docs/paper/notes.md before the
+# CAUSE_COMMITMENT_WEIGHTS). Pre-registered before the
 # first training run finished. Seeds 1-20; training used seeds >= 100000.
 
 name: ppo_commitment

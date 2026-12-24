@@ -4,7 +4,7 @@
 
 ## Context
 
-`Initial-Plan.md` suggests a weather API (e.g. OpenWeatherMap) feeding live
+The original plan suggests a weather API (e.g. OpenWeatherMap) feeding live
 conditions into the hard safety floor, so the fleet avoids deploying into severe
 weather.
 

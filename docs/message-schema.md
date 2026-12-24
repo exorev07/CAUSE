@@ -1,7 +1,5 @@
 # WebSocket message schema
 
-Resolves the "WebSocket message schema" open item in `Initial-Plan.md`.
-
 **Authority:** `backend/cause/schema.py` (Pydantic).
 **Mirror:** `frontend/src/types.ts`.
 These two change together; bump `SCHEMA_VERSION` on any breaking change.
@@ -111,7 +109,7 @@ stays reproducible from `(seed, command log)`.
 `select_region` and `inject_stress` are the **same mechanism**: both raise asset
 uncertainty via `inject_information()` and let ordinary task generation respond next
 tick. There is no special-case manager path — which is the unified-information-source
-claim from `Initial-Plan.md` made real in code.
+claim made real in code.
 
 `inject_anomalies` is the shock demo. It raises an anomaly alert on every taskable asset
 in the region (criticality at least `generation_threshold`; the rest can never be

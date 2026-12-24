@@ -1,6 +1,6 @@
 # 0013 — Comms layer: range-limited links, component-local auctions, delayed reports
 
-**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed by Ekansh); §9 gate passed (Finding 28); first campaign hit a stranding defect, fixed with a lost-link return (Finding 29); campaign: H1, H2, H3 all pass (Finding 30), unchanged at 20 seeds (2026-10-19) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (`Initial-Plan.md` §Communication layer); the rest of Step 6 stays deferred
+**Status:** accepted 2026-10-13 (design and H1–H3 thresholds confirmed); §9 gate passed (Finding 28); first campaign hit a stranding defect, fixed with a lost-link return (Finding 29); campaign: H1, H2, H3 all pass (Finding 30), unchanged at 20 seeds (2026-10-19) · **Date:** 2026-10-13 · **Implements:** the comms part of Step 6 (the original plan's communication layer); the rest of Step 6 stays deferred
 
 ## Context
 
@@ -42,7 +42,7 @@ by an assumed wired link into a single node. Each tick there is an edge between
 two nodes when they are within `range_cells` (2D Euclidean, cells) and the link
 survives dropout. A drone docked or charging at a base is always connected to
 ground. Docking is a full sync, which bounds staleness to the time since the
-last base visit, as `Initial-Plan.md` requires.
+last base visit, as the original plan requires.
 
 **Dropout** happens per link per tick with probability `dropout`. It is decided
 by a blake2b hash of `(seed, tick, node_a, node_b)` compared with `dropout`, not
@@ -130,7 +130,7 @@ node relaying a message transmits it once):
 | event | task announcements, priority/region flags, conflict resolutions, reports, maintenance alerts | component size − 1 per message |
 | request-response | bids to the component's auction and award replies | 1 per bid + 1 per award, plus relays |
 
-**Departure from `Initial-Plan.md`:** the plan's third type was pull requests
+**Departure from the original plan:** the plan's third type was pull requests
 for fine-resolution scan data. That depends on two-tier grid knowledge, which
 is future work. The bid/award exchange is the request-response traffic this
 system actually has, so it takes the slot. This is stated in the paper.
@@ -139,8 +139,7 @@ Reported as totals and per drone per tick, by type.
 
 ### 9. Gate before the build
 
-This is the lesson from claim #1: measure first. A scratch run (with
-Ekansh's go-ahead, on `nominal` and `anomaly`, full-comms behaviour, logging
+This is the lesson from claim #1: measure first. A scratch run (on `nominal` and `anomaly`, full-comms behaviour, logging
 only) records, for R ∈ {∞, 100, 80, 60, 40, 25} with relay on and off:
 
 - the share of drone-ticks out of ground contact;
@@ -168,7 +167,7 @@ dropout ∈ {0, 0.2}, relay on, plus a relay-off arm at the middle range. 10 see
 per cell, extended to 20 for any cell the paper quotes. Trust is off, so the
 two layers are not confounded.
 
-Thresholds are to be confirmed by Ekansh **before** the campaign runs:
+Thresholds are to be confirmed **before** the campaign runs:
 
 - **H1, graceful degradation:** at R = 60 and dropout 0.2, `nearest`
   completion in `nominal` is within 3 points of full comms.
@@ -205,8 +204,8 @@ Thresholds are to be confirmed by Ekansh **before** the campaign runs:
   auction per component. `metrics.py` gains overhead, conflict and
   `report_delay` columns. `schema.py` and `types.ts` change only if overhead
   is streamed to the dashboard.
-- Dashboard (optional, Ekansh's): the comm-range circles around bases from
-  `Initial-Plan.md`, and greying out drones that are out of contact.
+- Dashboard (optional): the comm-range circles around bases from
+  the original plan, and greying out drones that are out of contact.
 - Estimated size: one `comms.py` (graph, components, overhead) plus changes in
   `sim.py` and `metrics.py`, about 500 lines with tests. Space-time reservations
   (the next plan gap) would broadcast over this layer.

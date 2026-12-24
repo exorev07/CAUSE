@@ -1,10 +1,10 @@
 # 0014 — Space-time reservations and the separation-conflict metric
 
-**Status:** proposed 2026-10-14; thresholds set 2026-10-15 (Ekansh delegated them, reasoning in "Thresholds and why"); gate passed 2026-10-15 at the default fleet (Finding 31); built 2026-10-15 (`9f54a42`); campaign 2026-10-17 (Finding 32): H1a and H2 pass, H1b fails (23-25% vs 70%: the residue is drones one cell apart), H3 mixed; extended to 20 seeds 2026-10-19: H1b 21-23%, H3 passes for both policies (weak) · **Date:** 2026-10-14 · **Implements:** the reservations part of Step 6 (`Initial-Plan.md` §Path planning, "cooperative deconfliction via space-time reservations"), and the collision-rate metric from its evaluation list
+**Status:** proposed 2026-10-14; thresholds set 2026-10-15 (reasoning in "Thresholds and why"); gate passed 2026-10-15 at the default fleet (Finding 31); built 2026-10-15; campaign 2026-10-17 (Finding 32): H1a and H2 pass, H1b fails (23-25% vs 70%: the residue is drones one cell apart), H3 mixed; extended to 20 seeds 2026-10-19: H1b 21-23%, H3 passes for both policies (weak) · **Date:** 2026-10-14 · **Implements:** the reservations part of Step 6 (original plan, "cooperative deconfliction via space-time reservations"), and the collision-rate metric from its evaluation list
 
 ## Context
 
-`Initial-Plan.md` promises cooperative deconfliction: drones publish the
+The original plan promises cooperative deconfliction: drones publish the
 (cell, time) pairs they are about to occupy, and other drones plan around
 them. It also lists collision rate as an evaluation metric. Neither exists in
 the running system.
@@ -193,8 +193,8 @@ heartbeat. With comms off, every drone is visible.
 
 ### 7. Gate before the build
 
-Same rule as ADR 0013 §9: measure first. A scratch run, logging only, with
-Ekansh's go-ahead and 4 workers. Reservations off, comms off, `nearest`, on
+Same rule as ADR 0013 §9: measure first. A scratch run, logging only, on
+4 workers. Reservations off, comms off, `nearest`, on
 `nominal`, `anomaly` and `energy_scarce`, with `drones.count ∈ {10, 20, 30}`.
 It records §1's metrics and the location split, plus route durations and route
 lifetimes (ticks until the next replan) to check the window default. 27 runs
@@ -290,7 +290,7 @@ Pre-registered. Fixed before the campaign runs and not revised after:
 - Docs: drop the stale stub row in `architecture.md`, fix the
   `ReservationTable` docstring, and rewrite `test_planner.py:148` for tick
   timing.
-- Dashboard (optional, Ekansh's): mark separation events on the map, and
+- Dashboard (optional): mark separation events on the map, and
   show the selected drone's reserved cells. A streamed schema change means
   `schema.py` and `types.ts` change together.
 - Estimated size: about 400 lines with tests, plus the gate script. Budget half
@@ -298,7 +298,7 @@ Pre-registered. Fixed before the campaign runs and not revised after:
 
 ## Thresholds and why
 
-Ekansh delegated these on 2026-10-15. Each is tied to something checkable
+Set on 2026-10-15. Each is tied to something checkable
 rather than picked for a likely pass.
 
 - **Separation = 1 cell (~20 m).** This is the planning resolution. The table

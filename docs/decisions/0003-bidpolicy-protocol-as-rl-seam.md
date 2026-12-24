@@ -9,7 +9,7 @@ The RL-learned bid policy is the project's core contribution but lands late
 auction coupled to a hand-written formula, then rewriting it under time pressure
 in November.
 
-Separately, `Initial-Plan.md` claims a "hard safety floor that sits below the RL
+Separately, the original plan claims a "hard safety floor that sits below the RL
 policy and cannot be overridden". A claim like that is only worth making in a
 paper if the architecture enforces it.
 

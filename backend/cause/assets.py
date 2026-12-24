@@ -1,6 +1,6 @@
 """Active-sensing belief dynamics over infrastructure assets.
 
-This is the information-value framing from Initial-Plan.md: criticality is not
+This is the information-value framing: criticality is not
 purely reactive to detected anomalies, it is driven by how stale our knowledge
 of an asset has become. Uncertainty grows every tick and is reset by inspection.
 

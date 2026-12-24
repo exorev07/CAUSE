@@ -7,7 +7,7 @@ know, rather than only reacting to alarms.
 Manager region-select and stress injection are not separate code paths. Both call
 `assets.inject_information()`, which raises uncertainty, and ordinary generation
 picks the result up on the next tick. One mechanism handles sensor detections,
-peer reports and human priority alike, exactly as Initial-Plan.md requires.
+peer reports and human priority alike.
 """
 
 from __future__ import annotations

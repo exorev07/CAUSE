@@ -1,6 +1,6 @@
 # 0018 — Two-tier grid knowledge, coarse tier: each drone plans on the zones it knows
 
-**Status:** proposed 2026-11-02; accepted the same day (Ekansh): H1–H3 as written, lead time as the only mitigation, gate go-ahead; **gate failed 2026-11-02** (Finding 41: exposure 2.0–4.9% at R = 40, bar 5%; out-of-contact stretches have a median of 8–11 ticks), so per §8 there is no campaign; **§1–§3 and §7 not built either** (Ekansh, 2026-11-02, amending §8's "build for fidelity": ~2 days for a model the gate shows changes almost nothing), only the §3 escape fix · superseded in part, see "Outcome" · **Date:** 2026-11-02 · **Implements:** roadmap buffer item 14, coarse tier (`Initial-Plan.md` §Path planning: "Grid knowledge is two-tier", "drones out of range at that moment keep operating on their last-known baseline until they reconnect", "base sync bounds worst-case staleness"). The fine tier (on-demand scan data) is out of scope here; see §10.
+**Status:** proposed 2026-11-02; accepted the same day: H1–H3 as written, lead time as the only mitigation, gate go-ahead; **gate failed 2026-11-02** (Finding 41: exposure 2.0–4.9% at R = 40, bar 5%; out-of-contact stretches have a median of 8–11 ticks), so per §8 there is no campaign; **§1–§3 and §7 not built either** (2026-11-02, amending §8's "build for fidelity": ~2 days for a model the gate shows changes almost nothing), only the §3 escape fix · superseded in part, see "Outcome" · **Date:** 2026-11-02 · **Implements:** roadmap buffer item 14, coarse tier (original plan, path planning: "Grid knowledge is two-tier", "drones out of range at that moment keep operating on their last-known baseline until they reconnect", "base sync bounds worst-case staleness"). The fine tier (on-demand scan data) is out of scope here; see §10.
 
 ## Context
 
@@ -16,7 +16,7 @@ That optimism is the one place where a comms result could be wrong in a way
 that matters for safety. Today a drone out of contact learns of a new no-fly zone
 the instant the manager draws it, and replans around it (`_step_replan`, keyed on
 `grid.revision`). A real drone out of contact would not. It would keep flying
-its old route straight through the zone. `Initial-Plan.md` calls this the
+its old route straight through the zone. The original plan calls this the
 graceful-degradation failure mode and wants it measured, but nothing in the
 current system can show it.
 
@@ -112,7 +112,7 @@ sequence is identical across policies, ranges and lead times at a given seed (AD
 that holds it from then on, so drones that know it avoid it before it activates.
 Ground truth counts incursions only once it is active. This mirrors real
 temporary flight restrictions, which are published in advance for exactly this
-reason, and it is the only mitigation in this ADR (see "Decisions for Ekansh").
+reason, and it is the only mitigation in this ADR (see "Open decisions").
 
 ### 5. Safety and comms
 
@@ -163,7 +163,7 @@ Knowledge ∈ {oracle, comms}. Lead ∈ {0, the gate's median stretch, its p90}
 under `comms` only. 20 seeds. Trust and reservations off; CBBA refuses comms.
 About 2 × 2 × 3 × 4 × 20 = 960 runs. Ask before running.
 
-Thresholds, **proposed, to be confirmed by Ekansh before the campaign**:
+Thresholds, **proposed, to be confirmed before the campaign**:
 
 - **H0, code path (sanity, must pass):** at R = ∞, `comms` reproduces `oracle`
   bit for bit, and `oracle` has zero incursions at every R.
@@ -198,7 +198,7 @@ cleanly, and November's paper start takes precedence.
   The lost-link return (Finding 29) already sends idle drones home. Making busy
   drones abandon tasks on loss of link would trade completion for safety in a
   way that needs its own study. Lead time is the mitigation real airspace uses.
-  Listed for Ekansh below.
+  Listed under "Open decisions".
 - **Manager-drawn zones in the campaign.** Not reproducible across seeds without
   a script. Seeded events give the same sequence to every arm.
 
@@ -216,7 +216,7 @@ cleanly, and November's paper start takes precedence.
 - ADR 0013's "Alternatives rejected" entry on per-drone stale grids gets a
   pointer here.
 
-## Decisions for Ekansh
+## Open decisions
 
 1. **Thresholds H1–H3** as proposed, or changed. They must be fixed before the
    campaign.
@@ -232,7 +232,7 @@ The gate failed (Finding 41). Exposure at R = 40 was 2.0–4.9% of zone activati
 against a 5% bar. A drone that drops out of contact is back within a median of
 8–11 ticks, so a zone change reaches it long before its route enters the zone.
 
-§8 said to build §1–§3 and §7 anyway for fidelity. Ekansh decided against it:
+§8 said to build §1–§3 and §7 anyway for fidelity. Decided against:
 about two days for a model the gate shows to be nearly inert, with the paper and
 the dashboard waiting. What stays:
 

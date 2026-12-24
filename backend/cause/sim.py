@@ -2395,7 +2395,7 @@ class Simulation:
             # nothing, yet is never low enough to be recalled: it sat idle in that
             # dead band for 36% of its idle time in `energy_scarce`, draining at
             # the idle rate. Docking it costs nothing it could have done
-            # (docs/paper/notes.md, Finding 12).
+            # (Finding 12).
             if (
                 drone.state == DroneState.IDLE
                 and drone.current_task_id is None

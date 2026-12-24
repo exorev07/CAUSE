@@ -19,8 +19,8 @@ varies. A reviewer will raise three objections that the current campaigns do not
 2. **"Scoring ties `nearest` by construction."** A task is generated when an
    asset's info value (criticality × uncertainty) crosses
    `generation_threshold` (0.35), so every auto task is born at about the same
-   value. With equal values, every bid formula reduces to distance (CLAUDE.md
-   gotcha; Findings 5–11). `anomaly` breaks the tie for urgent work only.
+   value. With equal values, every bid formula reduces to distance (Findings
+   5–11). `anomaly` breaks the tie for urgent work only.
 3. **"How much is commitment, how much is scoring?"** The claim is a
    decomposition, but no campaign crosses the two. `commitment_v2/` has
    `nearest`, `urgency` and `urgency+preempt`, never `nearest+preempt`.

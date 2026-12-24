@@ -1,6 +1,6 @@
 # 0017 — CBBA task bundles: planning past the current task, gated on a measured ceiling
 
-**Status:** proposed 2026-10-20; open decisions delegated by Ekansh the same day (taken as recommended, see the end); gate passed narrowly 2026-10-20 (Finding 39: `C` = 10.7% in nominal and energy_scarce, ~2% in `anomaly`, so the room is where the fleet has spare capacity) · built 2026-10-20 (see Implementation notes; greedy reproduces its references, and `bundle_max = 1` reproduces greedy) · campaign 2026-10-20 (Finding 40): H1–H3 pass (replan cuts latency 16–24% where the fleet has slack, nothing under saturation, at no cost), H4 fails (firm ≈ replan in anomaly_scarce); exploratory: firm tails nearly double latency in `anomaly`, 20/20 seeds. Bundles of 2 already give the whole effect. Off by default · **Date:** 2026-10-20 · **Implements:** roadmap buffer item 13 (`Initial-Plan.md` "CBBA-style bidding with bundle bids"; ADR 0001's deferred `CBBAAuction`)
+**Status:** proposed 2026-10-20; open decisions settled the same day (see the end); gate passed narrowly 2026-10-20 (Finding 39: `C` = 10.7% in nominal and energy_scarce, ~2% in `anomaly`, so the room is where the fleet has spare capacity) · built 2026-10-20 (see Implementation notes; greedy reproduces its references, and `bundle_max = 1` reproduces greedy) · campaign 2026-10-20 (Finding 40): H1–H3 pass (replan cuts latency 16–24% where the fleet has slack, nothing under saturation, at no cost), H4 fails (firm ≈ replan in anomaly_scarce); exploratory: firm tails nearly double latency in `anomaly`, 20/20 seeds. Bundles of 2 already give the whole effect. Off by default · **Date:** 2026-10-20 · **Implements:** roadmap buffer item 13 (original plan: "CBBA-style bidding with bundle bids"; ADR 0001's deferred `CBBAAuction`)
 
 ## Context
 
@@ -297,8 +297,7 @@ run):
 
 ## Decisions and why
 
-Ekansh delegated these on 2026-10-20, as with ADRs 0014 and 0016. Each was
-taken as recommended below.
+Settled on 2026-10-20, each as recommended below.
 
 1. **Tail default: `replan`** (recommended), with `firm` as an arm. The
    alternative is CBBA's literal standing-bid rule: a tail holds until a

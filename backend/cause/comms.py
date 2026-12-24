@@ -30,7 +30,7 @@ GROUND = "ground"
 
 # A drone this close to a base is docked or about to be: synced over the
 # station's own link, never subject to range or dropout. This is what bounds
-# staleness to the time since the last base visit (Initial-Plan.md).
+# staleness to the time since the last base visit.
 DOCK_RADIUS = 1.0
 
 

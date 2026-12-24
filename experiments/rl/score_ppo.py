@@ -1,4 +1,4 @@
-"""Score the PPO campaign exactly as pre-registered (docs/paper/notes.md, 2026-10-18).
+"""Score the PPO campaign exactly as pre-registered (2026-10-18).
 
     python experiments/rl/score_ppo.py --runs data/runs/ppo_commitment
 

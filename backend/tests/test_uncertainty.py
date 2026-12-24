@@ -74,7 +74,7 @@ def test_inject_information_is_additive_and_clamped() -> None:
 
 
 def test_injection_works_on_a_just_inspected_asset() -> None:
-    """The failure mode Initial-Plan.md calls out: a priority *multiplier* on a
+    """The failure mode to avoid: a priority *multiplier* on a
     freshly inspected asset gives priority x ~0 ~= 0, so even max priority would
     do nothing. Additive injection must respond regardless of current belief."""
     asset = make_asset(uncertainty=0.0, criticality=0.9)

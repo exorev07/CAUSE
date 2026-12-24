@@ -65,7 +65,7 @@ class FixedFormulaBidPolicy:
         # Battery headroom *after* the sortie, linear. The original term squared
         # current depletion, which assumed drones live near the floor; they do
         # not, so it contributed ~-0.003 and the formula collapsed to `nearest`
-        # (docs/paper/notes.md, 2026-10-05). Pricing what is left once the trip
+        # (Finding 2). Pricing what is left once the trip
         # is flown is what separates a full drone from one that would come back
         # needing a recharge -- SafetyFloor has already removed any sortie that
         # would end below the return threshold.

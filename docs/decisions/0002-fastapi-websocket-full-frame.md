@@ -5,7 +5,7 @@
 ## Context
 
 The dashboard needs live drone positions at a smooth frame rate, plus a way to
-send manager commands back. `Initial-Plan.md` left the message schema as an
+send manager commands back. The original plan left the message schema as an
 explicit open item.
 
 Scale: ~10 drones, ~60 assets, ~40 live tasks, 5 Hz to the client.

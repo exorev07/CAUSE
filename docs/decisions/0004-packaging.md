@@ -5,7 +5,7 @@ at the time and the decision lived only in `pyproject.toml`) · **Date:** 2026-1
 
 ## Context
 
-`Initial-Plan.md` left packaging open. The backend, the experiment harness and
+The original plan left packaging open. The backend, the experiment harness and
 the RL code have very different dependency weights: the simulation needs only
 numpy and the server stack, while PPO pulls in torch.
 
@@ -31,5 +31,5 @@ paper would pin the versions that produced them.
 
 - Each phase's dependencies arrive with that phase, not before.
 - `PYTHONPATH=backend` is still how the CLI and harness are run in
-  development (CLAUDE.md, `docs/experiments.md`); the editable install makes it
+  development (`docs/experiments.md`); the editable install makes it
   optional.

@@ -24,12 +24,11 @@ and neither changes any decision below:
   verdicts, false clears as the harm), the cost of the cross-check share, and
   acting by servicing rather than reweighting or exclusion.
 
-The paper states claim #2 in these terms. Prior work for each point is in
-`docs/paper/literature-review.md` §6.
+The paper states claim #2 in these terms.
 
 The seams exist and are inert: `Drone.trust` is pinned at 1.0, the `fixed`
 formula has a trust term, tasks carry `redundancy_required`, and
-`EventKind.MAINTENANCE_ALERT` is never raised. `Initial-Plan.md` sketches an
+`EventKind.MAINTENANCE_ALERT` is never raised. The original plan sketches an
 EWMA score, cross-validation by 2–3 drones with a majority rule, an alert below
 70%, and fault injection.
 
@@ -83,7 +82,7 @@ abandoning tasks partway.
   task (for example the most critical assets plus a seeded audit share), require
   a second, independent inspection by a different drone. If the two reports
   disagree, a third inspection breaks the tie and the outlier is suspect, as in
-  `Initial-Plan.md`.
+  the original plan.
 - **Trust** is an EWMA over each drone's cross-check outcomes: agreeing with the
   majority moves it toward 1, disagreeing moves it toward 0. It is not learned.
 - **Trust in bidding.** A low-trust drone's bids on critical work are
@@ -137,7 +136,7 @@ signal is diluted.
 62–86% under the same oracle. They are the harm trust exists to prevent: the
 manager being told an asset is sound when it is not.
 
-**Decision (Ekansh, 2026-10-12):** the primary metrics become
+**Decision (2026-10-12):** the primary metrics become
 
 1. **false clears** (count, and per defect present),
 2. **time to flag** a faulty drone (alert tick − fault onset), and drones never
@@ -175,7 +174,7 @@ The trust campaign (Finding 23) showed yes/no defect reports are too sparse a
 signal: a cross-check only informs when a defect is present, so faulty drones
 were flagged in at most half of runs, ~2000 ticks late, with false alerts as
 common as true ones and +24–30% latency from cross-checking 30% of
-inspections. **Decision (Ekansh, 2026-10-12): replace them with measured
+inspections. **Decision (2026-10-12): replace them with measured
 readings**, as real inspection sensors return (crack width, temperature, a
 condition score), and gate the change before building it.
 
@@ -212,7 +211,7 @@ before the check ran.
 ### 10. Measured readings implemented; citable campaign (2026-10-12)
 
 The gate passed 4 of 5 thresholds and missed on cost: +12.3% routine latency
-against a 10% limit (Finding 24). **Decision (Ekansh): report it as a
+against a 10% limit (Finding 24). **Decision: report it as a
 disclosed miss, not a pass**, and make the model citable.
 
 - `TrustConfig.sensing = "reading"` selects the §9 model (`trust.read`,
@@ -231,8 +230,8 @@ disclosed miss, not a pass**, and make the model citable.
 
 ### 11. Follow-up variant: targeted cross-checks (buffer 6a, 2026-10-19)
 
-*Design and thresholds committed before any code or run. The
-parameter choices (5% share, `suspect_below` 0.9) were set in advance.*
+*Design, thresholds and parameters (5% share, `suspect_below` 0.9) committed before
+any code or run.*
 
 Finding 25 left a gap between two thresholds: time to flag needs a share of
 ~10%, latency needs ≤ 5%. This variant tests whether *where* the checks go can
@@ -330,13 +329,13 @@ model fixed in §9, not from the fleet, and it would make claim #2 trivial.
   (assets, anomalies, defects, weather) stays identical across policies.
 - `schema.py` and `types.ts` change together when trust and alerts reach the
   dashboard (a trust bar per drone and a maintenance badge), the feature
-  `Initial-Plan.md` asked for.
+  the original plan asked for.
 - Every existing result is unchanged at the defaults: defect rate 0, no faulty
   drones, no cross-checks, trust pinned at 1.0.
 
 ## Open questions
 
-- **Is `redundancy_required` visible to bidders?** `Initial-Plan.md` flags the
+- **Is `redundancy_required` visible to bidders?** The original plan flags the
   risk of free-riding ("someone else will catch it"). Proposed: visible, since
   bids are scored by fixed rules that cannot free-ride; revisit if trust ever
   feeds a learned policy.

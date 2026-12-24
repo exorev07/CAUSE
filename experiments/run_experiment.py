@@ -88,7 +88,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     # An energy budget that actually binds: drones hit the return threshold,
     # recharge mid-run and come off the dock only when the sortie is feasible.
     # Replaces `low_battery` (drain 0.020, charge 0.5), which never took a drone
-    # below 65% and so matched nominal to three decimals (docs/paper/notes.md).
+    # below 65% and so matched nominal to three decimals.
     "energy_scarce": {
         "drones.drain_move": 0.08,
         "drones.charge_rate": 0.3,
@@ -116,7 +116,7 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "drones.charge_rate": 0.3,
         "anomalies.rate": 0.01,
     },
-    # Recovery after a shock (Initial-Plan stress test). The world is nominal;
+    # Recovery after a shock (stress test). The world is nominal;
     # the shock itself is in SHOCKS. Nominal, not `stress`, because recovery needs
     # an equilibrium to return to and a saturated fleet never has one.
     "shock": {},

@@ -1,6 +1,6 @@
 # 0016 — 2.5D altitude: inspect low, cruise high, layer by heading
 
-**Status:** proposed 2026-10-19; open decisions delegated by Ekansh the same day (see "Decisions and why"); gate passed 2026-10-19 (Finding 37: A ≈ 85–89% at L\* = 16, so `low_factor` = 2.0; climbing costs up to ~37% more energy) · built 2026-10-20 (`low_factor` 3.0 / `heading_factor` 1.0, see Implementation notes); 261 tests pass and the flat world reproduces Finding 32 bit-identically (8 runs, `data/runs/scratch_altitude/repro.py`); campaign 2026-10-20 (Finding 38): H1b passes (72-73% cut), H2 fails (latency +21-27%, `anomaly` completion -1.5 pts), H3 fails; the halo control arm cuts 98% at no cost, so altitude stays off by default · **Date:** 2026-10-19 · **Implements:** roadmap buffer item 12 (`Initial-Plan.md` §Path planning: "altitude added as a discrete 2.5D layer", "altitude flexibility narrows to ~0 during final close-inspection approach", "no separate climb vs. detour logic")
+**Status:** proposed 2026-10-19; open decisions settled the same day (see "Decisions and why"); gate passed 2026-10-19 (Finding 37: A ≈ 85–89% at L\* = 16, so `low_factor` = 2.0; climbing costs up to ~37% more energy) · built 2026-10-20 (`low_factor` 3.0 / `heading_factor` 1.0, see Implementation notes); 261 tests pass and the flat world reproduces Finding 32 bit-identically (8 runs, `data/runs/scratch_altitude/repro.py`); campaign 2026-10-20 (Finding 38): H1b passes (72-73% cut), H2 fails (latency +21-27%, `anomaly` completion -1.5 pts), H3 fails; the halo control arm cuts 98% at no cost, so altitude stays off by default · **Date:** 2026-10-19 · **Implements:** roadmap buffer item 12 (original plan, path planning: "altitude added as a discrete 2.5D layer", "altitude flexibility narrows to ~0 during final close-inspection approach", "no separate climb vs. detour logic")
 
 ## Context
 
@@ -281,7 +281,7 @@ Pre-registered after the gate and before the campaign (proposals):
 
 ## Decisions and why
 
-Ekansh delegated these on 2026-10-19, as with ADR 0014's thresholds.
+Settled on 2026-10-19, before the gate.
 
 1. **Structure as edge costs (§4), not plain A*.** The plan's mechanism is
    kept: every choice is A* minimising cost, with no climb/detour branch. Its
@@ -304,7 +304,7 @@ Ekansh delegated these on 2026-10-19, as with ADR 0014's thresholds.
    change together anyway (invariant 2), so the type change plus an altitude
    readout in the tooltip and fleet panel and layer checkboxes in the NFZ
    dialog are done with the backend. Visual polish (marker styling, any
-   layer view) stays Ekansh's.
+   layer view) is separate work.
 
 ## Implementation notes (2026-10-20)
 

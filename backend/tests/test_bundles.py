@@ -32,7 +32,7 @@ def bundled(resolver: str = "cbba", bundle_max: int = 3, seed: int = 3) -> SimCo
 
 def summary(sim: Simulation) -> dict:
     s = sim.metrics.summarise(sim.state, sim.config, "x")
-    s.pop("run_id")  # wall-clock default (CLAUDE.md gotcha)
+    s.pop("run_id")  # wall-clock default
     return s
 
 

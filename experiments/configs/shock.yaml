@@ -1,4 +1,4 @@
-# Recovery after a shock (PROGRESS item 7.1): a priority stress injection
+# Recovery after a shock: a priority stress injection
 # (whole map at priority 3, or one quadrant at priority 5)
 # at tick 3000 (run_experiment.SHOCKS), then ticks until mean
 # uncertainty is back to its pre-shock level.

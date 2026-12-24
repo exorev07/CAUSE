@@ -4,7 +4,7 @@
 
 ## Context
 
-`Initial-Plan.md` specifies "CBBA-style bidding with bundle bids". Full CBBA
+The original plan specified "CBBA-style bidding with bundle bids". Full CBBA
 needs three things the first milestone does not: bundle construction with
 marginal-gain insertion, a consensus phase over a comms graph, and
 conflict-resolution tables keyed on timestamps and winning-bid vectors.

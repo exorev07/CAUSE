@@ -101,7 +101,7 @@ class Grid:
         8-connected within a layer. Vertical edges (climb/descend) are the 2.5D
         extension: altitude is just another edge type with its own cost, which
         is why no separate "climb vs detour" decision logic is ever needed --
-        A* picks whichever is cheaper. See Initial-Plan.md and ADR 0016.
+        A* picks whichever is cheaper. See ADR 0016.
 
         With layers, a cost also carries the layer preferences (low flight,
         flying against a cruise layer's direction), so it is no longer distance.

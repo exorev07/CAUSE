@@ -59,7 +59,7 @@ class TaskView:
     priority: int
     requires_close_inspection: bool
     created_tick: int
-    # TRUST SEAM (Step 8). Initial-Plan.md flags an open question: exposing this
+    # TRUST SEAM (Step 8). An open question: exposing this
     # may invite free-riding ("someone else will catch the error"). Visible for
     # now; revisit with an ADR when trust lands.
     redundancy_required: int = 1

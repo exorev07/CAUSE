@@ -4,7 +4,7 @@
 
 ## Context
 
-`Initial-Plan.md` lists five candidate contributions (RL bid policy, path-planning
+The original plan lists five candidate contributions (RL bid policy, path-planning
 depth, active-sensing reframing, region-select/bundle auction, trust-aware
 bidding) and names the choice among them as "the biggest open item".
 
@@ -31,8 +31,7 @@ it yields five shallow ones and no defensible claim.
    already used in multi-UAV assignment (Medeiros et al., IEEE SysCon 2014),
    where health is observable from onboard prognostics. The claim is a
    **latent** sensing fault that the drone cannot see in itself, inferred
-   from cross-checked inspection verdicts and acted on by servicing
-   (`docs/paper/literature-review.md` §6).*
+   from cross-checked inspection verdicts and acted on by servicing.*
 
 **Implemented and described, not separately evaluated:** active-sensing
 info-value framing (it drives task generation, so it is load-bearing regardless).

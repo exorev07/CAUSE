@@ -106,7 +106,7 @@ delay alone, and the paper reports the measured map without a rule of thumb.
 
 Campaign `data/runs/regime_map/` (1120 runs), readout `experiments/regime.py` →
 `data/runs/regime_map/report.md`, figure `regime_map.{png,pdf}`. The hypotheses were
-committed as H10a–H10e (`a39b408`) and renamed H11a–H11e afterwards only because
+committed as H10a–H10e and renamed H11a–H11e afterwards only because
 Finding 48 had already used H10; their content is unchanged.
 
 - **H11a passes, H11c passes:** the fixed W = S threshold gets the sign right at all 12

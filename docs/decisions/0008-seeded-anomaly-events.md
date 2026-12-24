@@ -4,7 +4,7 @@
 
 ## Context
 
-The 2026-10-05 and 2026-10-07 campaigns (`docs/paper/notes.md`, Findings 2 and
+The 2026-10-05 and 2026-10-07 campaigns (Findings 2 and
 7) showed that no hand-crafted bid formula beats `nearest`: not the re-tuned
 battery term, not live info value, not a reward-rate score. The cause is the
 environment, not the formula. Auto tasks are created the tick an asset crosses

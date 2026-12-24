@@ -24,7 +24,7 @@ class GridConfig:
     # takeoff, landing and inspection, L1 and L2 for cruise. See AltitudeConfig.
     layers: int = 1
 
-    # IIIT Naya Raipur campus, give or take -- the demo region.
+    # The demo region.
     origin_lat: float = 21.1938
     origin_lon: float = 81.2849
     # ~20 m per cell at this latitude. 200 cells ~= 4 km across.
@@ -109,7 +109,7 @@ class TaskConfig:
 
     # Manager priority 1..5 -> uncertainty injected. Additive, not a multiplier:
     # a multiplier fails on a just-inspected asset (priority x ~0 ~= 0), which
-    # is the failure mode Initial-Plan.md calls out.
+    # is the failure mode to avoid.
     priority_injection: tuple[float, ...] = (0.15, 0.30, 0.50, 0.70, 0.95)
 
     # How long a manager cancel keeps new tasks off the asset. Dashboard only.
@@ -290,7 +290,7 @@ class AltitudeConfig:
 
     Only read when `grid.layers > 1`, so a flat world is untouched. The
     preferences are costs, never rules: A* still picks climb, wait or detour by
-    total cost, as Initial-Plan.md asks. They shape *where* traffic flies, and
+    total cost. They shape *where* traffic flies, and
     are kept out of everything physical (bids, the sortie floor) by
     `Path.flight_cost`.
     """

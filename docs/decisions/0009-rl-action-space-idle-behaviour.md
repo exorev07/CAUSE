@@ -7,8 +7,8 @@
 ## Context
 
 ADR 0005 made an "RL bid policy" the first evaluated novelty claim. Before
-building the gym environment, a series of experiments (`docs/paper/notes.md`,
-Findings 2 and 5–11) tested whether bid scoring leaves anything for a learned
+building the gym environment, a series of experiments
+(Findings 2 and 5–11) tested whether bid scoring leaves anything for a learned
 policy to improve:
 
 - **Per-bid scoring has a ceiling near `nearest`.** No hand-crafted score beats

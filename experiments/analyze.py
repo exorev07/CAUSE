@@ -400,7 +400,7 @@ def _style() -> None:
 
 
 def _save(fig: plt.Figure, out_dir: Path, name: str) -> None:
-    """PNG for notes and slides, PDF for the paper -- vector, no resampling."""
+    """PNG for the web, PDF for print -- vector, no resampling."""
     for ext in ("png", "pdf"):
         fig.savefig(out_dir / f"{name}.{ext}", bbox_inches="tight")
     plt.close(fig)

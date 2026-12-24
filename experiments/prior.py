@@ -17,7 +17,7 @@ four pre-registered hypotheses (ADR 0019 §G) exactly as worded there:
 The composite is Finding 33's: the mean of the paired % changes in weighted
 anomaly response and mean latency. Drone-state time shares come from each
 run's `ticks.csv`, because a large energy-scarce effect has been an operational
-defect before (CLAUDE.md, Findings 10-11 and 19).
+defect before (Findings 10-11 and 19).
 
     python experiments/prior.py            # H1-H4 on seeds 1-20
     python experiments/prior.py --confirm  # H5 on seeds 21-40 (Finding 44)

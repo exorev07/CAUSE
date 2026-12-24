@@ -7,7 +7,7 @@
 ADR 0009 made idle behaviour the learned policy's primary action, on the
 evidence of Findings 10–11: repositioning idle drones cut risk with spare energy
 and cost 9.4% completion when energy was scarce. Two things changed that
-(`docs/paper/notes.md`, Findings 12–13):
+(Findings 12–13):
 
 - **Most of the energy-scarce harm was a simulation defect.** Drones were
   stranded just above the return threshold, too low to bid and too high to be

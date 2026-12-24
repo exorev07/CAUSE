@@ -5,7 +5,7 @@
 ## Context
 
 ADR 0010 gated the learned bidding policy on a headroom test. The test, and the
-ceiling test that followed it (`docs/paper/notes.md`, Findings 14–17), showed:
+ceiling test that followed it (Findings 14–17), showed:
 
 - **Bid scoring is exhausted.** `urgency(1)`, which is `nearest` plus a bonus
   for value above the generation threshold, already beats `fixed` everywhere

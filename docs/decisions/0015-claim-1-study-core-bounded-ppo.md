@@ -1,6 +1,6 @@
 # 0015 — Claim #1: the commitment study is the core; PPO is a bounded check
 
-**Status:** accepted 2026-10-18 (Ekansh chose option C+); **carried out 2026-10-18: PPO matches `energy_switch` (Finding 33), the tuning round unused** · **Date:** 2026-10-18 · **Amends:** ADR 0011 (framing and schedule; its PPO design stands) and so ADR 0005, claim #1
+**Status:** accepted 2026-10-18 (option C+); **carried out 2026-10-18: PPO matches `energy_switch` (Finding 33), the tuning round unused** · **Date:** 2026-10-18 · **Amends:** ADR 0011 (framing and schedule; its PPO design stands) and so ADR 0005, claim #1
 
 ## Context
 
@@ -53,7 +53,7 @@ noise, and Heap and Pagnucco (AAAI 2012) measured a gain from re-auctioning.
 Each changed the whole strategy at once. What is new here is holding the bid
 function fixed while commitment varies, so the gain can be split between
 commitment and scoring, across load, energy and comms regimes. No decision below
-changes. Prior work is in `docs/paper/literature-review.md` §1a.
+changes.
 
 *Updated 2026-11-03 (ADR 0019, Findings 43–44).* With the published
 strategies in the same simulator, preemption alone is the best rule only under
