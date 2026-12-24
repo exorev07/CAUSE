@@ -33,6 +33,8 @@ rl = [
 ]
 dev = [
     "pytest>=8.3",
+    # FastAPI's TestClient imports it; Starlette does not install it by default.
+    "httpx2>=2.0",
     "ruff>=0.7",
 ]
 
