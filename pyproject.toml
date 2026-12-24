@@ -2,6 +2,10 @@
 name = "cause"
 version = "0.1.0"
 description = "CAUSE - Coordinated Auction-based UAVs for Structural Evaluation"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ekansh Arohi" }, { name = "Akshita Sondhi" }]
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.1",
@@ -31,6 +35,9 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.7",
 ]
+
+[project.urls]
+Repository = "https://github.com/exorev07/CAUSE"
 
 [build-system]
 requires = ["hatchling"]

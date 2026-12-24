@@ -37,10 +37,7 @@ Thumbs.db
 .env.*
 !.env.example
 
-# Local tooling state.
-# CLAUDE.md is intentionally untracked: solo project, so it stays a local
-# working document. It is still maintained -- see docs/ for anything that
-# needs to survive a fresh clone.
+# Local tooling
 .claude/
 CLAUDE.md
 CLAUDE.local.md
@@ -48,12 +45,8 @@ CLAUDE.local.md
 .aider*
 .plan.md
 
-# Local only
+# Local working material, not part of the project
 Minor_templates/
-
-# Research and working notes -- local only. The repo holds the project and the
-# docs that support it (architecture, ADRs, roadmap, experiments); literature,
-# findings write-ups, paper planning and session checklists stay on this machine.
 docs/paper/
 PROGRESS.md
 Initial-Plan.md

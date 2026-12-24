@@ -1,204 +1,169 @@
-# CAUSE — Coordinated Auction-based UAVs for Structural Evaluation
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" width="88" height="88" alt="CAUSE logo, a quadcopter seen from above">
+  </picture>
+  <br>
+  CAUSE
+</h1>
 
-A simulated fleet of ~10 UAVs performing decentralized, auction-based inspection
-of aging infrastructure, with a learned fleet *commitment* policy and a
-manager-facing web dashboard.
+<p align="center">
+  <a href="https://github.com/exorev07/CAUSE/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/exorev07/CAUSE/ci.yml?branch=main&label=tests&labelColor=262624"></a>
+  <a href="pyproject.toml"><img alt="Python 3.12 or newer" src="https://img.shields.io/badge/Python-3.12%2B-8f8d87?labelColor=262624"></a>
+  <a href="frontend/README.md"><img alt="React 19" src="https://img.shields.io/badge/React-19-8f8d87?labelColor=262624"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-8f8d87?labelColor=262624"></a>
+</p>
 
-Semester 5 minor project.
-Ekansh Arohi · Akshita Sondhi.
+<h3 align="center">
+  Coordinated Auction-based UAVs for Structural Evaluation
+</h3>
 
-## The idea
+<p align="center">
+  <a href="#run-it"><b>Run it</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/results.md"><b>Results</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/architecture.md">Architecture</a>
+  &nbsp;·&nbsp;
+  <a href="docs/benchmark.md">Benchmark</a>
+</p>
 
-Drones bid for inspection tasks in a decentralized auction. Task urgency is
-driven by *information value* — criticality times belief uncertainty — so the
-fleet pursues what it does not know rather than only reacting to alarms.
+CAUSE simulates a fleet of about ten drones that inspect bridges, power lines and other
+infrastructure. No planner hands out the work: the drones bid for each inspection in an auction.
+We used it to ask one question: **once a drone has won a task, when should it be allowed to drop
+it?**
 
-The project's main result is that **commitment matters far more than scoring**:
-once a one-line rule prices urgency, no bid formula moves anomaly response by more
-than a few percent, but *whether* a drone may drop work it has taken moves it by
-tens of percent (Findings 18, 43). Which commitment rule wins depends on load:
-dropping routine work for an urgent alert (preemption) wins when the fleet is
-saturated, re-auctioning after every completion wins when it has slack, and the
-plain auction's queueing delay predicts which: preemption wins once a task waits
-longer for a drone than it takes to serve (W/S > 1, ADR 0021). Doing both
-(`preempt_reauction`) beats firm commitment by 18–23% in every regime tested and
-preemption alone everywhere; it beats re-auction under load and matches it with
-slack. The boundary: all of this assumes decommitting is cheap; once a decommit
-costs about a quarter of a task's latency, firm commitment wins again.
+![The CAUSE dashboard. Ten drones fly over a map of assets coloured by how out of date the fleet's knowledge of them is. A regional shock raises 14 anomaly alerts in one quadrant, the drones answer all of them within 112 ticks, and the recovery chart falls back to where it was](docs/images/dashboard.gif)
 
-A hard safety floor sits structurally beneath every policy: a policy is never
-consulted about a bid, reposition or preemption that violates a safety
-constraint, so it cannot learn to override one.
+## What we found
 
-## Quickstart
+We started by tuning what drones bid. That soon stopped making a difference, and the rule for
+letting go of a task turned out to matter much more. The rules themselves come from earlier work;
+what we did is test them side by side, in the same worlds, with the bid held fixed.
 
-Requires Python 3.12+ and Node 20+.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.png">
+    <img src="docs/images/results-light.png" width="720" alt="Scatter chart of 37 benchmark worlds. Preempting for urgent work helps most when the fleet is overloaded, re-auctioning after each task helps most when drones are spare, and doing both beats firm commitment in every world">
+  </picture>
+  <br>
+  <sub>Each point is one of 37 simulated worlds, averaged over 20 seeds. Lower is better. Response time
+  is the mean of the change in anomaly response and in task latency.</sub>
+</p>
+
+- **Dropping routine work for an urgent alert** helps most when the fleet is overloaded.
+- **Re-auctioning unstarted work after every completed task** helps most when drones are spare.
+- **Doing both** beat never letting go in all 37 worlds, by 18 to 26% on average in each group of
+  worlds.
+- **The limit:** this holds while dropping a task is cheap. Once each drop costs a drone about a
+  quarter of a typical task's time, never letting go wins again. A version that
+  [counts the cost first](docs/decisions/0023-cost-aware-commitment.md) avoids most of that loss.
+
+A reinforcement-learned policy (PPO) only matched a hand-written rule, and an optimal assignment
+solver did no better than the simple auction. [All results](docs/results.md), including what
+didn't work.
+
+## What's in it
+
+- **Simulator:** auctions, A* path planning, batteries and charging, weather, no-fly zones, limited
+  radio range and faulty sensors. The same seed always gives the same run.
+- **Safety floor:** hard limits on battery, wind and return distance are checked before any bidding
+  policy runs, so no policy can override them.
+- **Dashboard:** watch the fleet live, see why a drone won its task, flag regions, draw no-fly
+  zones, trigger a shock, and save a run to replay it exactly.
+- **Benchmark:** 37 frozen worlds and six reference strategies to
+  [compare your own strategy](docs/benchmark.md) against.
+
+## Run it
+
+You need Python 3.12 or newer, and Node 20.19 or newer for the dashboard.
 
 ```bash
+git clone https://github.com/exorev07/CAUSE.git
+cd CAUSE
 pip install -e ".[dev,experiments]"
-python -m pytest backend/tests -q      # 346 tests, ~4 min
-python -m ruff check backend/
 ```
 
-**Headless simulation** — `PYTHONPATH=backend` because the package lives there:
+### Dashboard
+
+Start the backend, then the dashboard in a second terminal, and open http://localhost:5173.
 
 ```bash
-PYTHONPATH=backend python -m cause.sim --ticks 4000 --seed 42
+python -m uvicorn cause.server:app
 ```
-
-**The live dashboard**, in two terminals:
 
 ```bash
-PYTHONPATH=backend python -m uvicorn cause.server:app --reload   # :8000
-cd frontend && npm install && npm run dev                        # :5173
+cd frontend
+npm install
+npm run dev
 ```
 
-Set `CAUSE_PRESET` before starting the backend for a demo world: `demo` turns on
-trust and background anomalies (maintenance badge, shock demo); `demo_comms` adds
-range-limited comms (range circles, out-of-contact drones greyed); `demo_bundles`
-uses CBBA task bundles (the selected drone's queue on the map); `demo_altitude`
-flies three layers with reservations (altitude readout, zone ceilings, reserved
-cells). Unset, it runs the nominal config every experiment starts from.
+Set `CAUSE_PRESET` before starting the backend to pick a demo world:
 
-**An experiment campaign** (see `docs/experiments.md`):
+| Preset | What it shows |
+|---|---|
+| `demo` | Anomalies, and drones whose sensors go bad and get flagged for maintenance |
+| `demo_comms` | The same, with limited radio range |
+| `demo_bundles` | The same, with each drone queueing several tasks |
+| `demo_altitude` | The same, with three flight layers and reserved airspace |
 
 ```bash
-python experiments/run_experiment.py --config experiments/configs/commitment.yaml --jobs 4
-python experiments/analyze.py --runs data/runs/commitment --baseline urgency
+CAUSE_PRESET=demo python -m uvicorn cause.server:app            # Linux, macOS
+$env:CAUSE_PRESET="demo"; python -m uvicorn cause.server:app    # Windows PowerShell
 ```
 
-## The benchmark
-
-CAUSE ships a frozen scenario suite for comparing fleet **commitment** strategies
-(ADR 0022): 37 worlds in four groups (load regimes, one-factor robustness points
-and bid noise, range-limited comms, and a regime map over fleet size, asset count,
-decay rate and inspection time), 20 seeds x 4000 ticks each, with the bid function
-held fixed. Six published strategies are the reference: firm commitment (Contract
-Net), opportunism, re-auction, urgency-gated preemption, preemption plus
-re-auction, and CBBA bundles.
+### Without the dashboard
 
 ```bash
-python experiments/benchmark.py check            # the suite's worlds are unchanged
-python experiments/benchmark.py run --jobs 8     # simulate the reference strategies
-python experiments/benchmark.py score            # leaderboard.md / .csv / figure
+python -m cause.sim --ticks 4000 --seed 42 --policy urgency --commitment preempt_reauction
 ```
 
-A strategy is scored in each world by its composite against firm commitment: the
-mean of the paired % changes in criticality-weighted anomaly response and mean
-latency (negative is better), paired by seed, with a t-test at p < 0.05. Every
-world also reports the firm fleet's **W/S** (mean wait for an award over mean
-service time), which places it on the regime axis. The summary gives wins, ties
-and losses against firm and the mean composite per group, never one number across
-groups. A world the simulator refuses for a strategy (opportunism and CBBA under
-range-limited comms) is n/a, not a loss.
+### Experiments
 
-"Frozen" means three things: each world's resolved config is pinned by a SHA-256
-in [experiments/benchmark/suite_v1.yaml](experiments/benchmark/suite_v1.yaml) and
-checked by a test; `benchmark.py verify` re-simulates a sample of stored runs and
-requires byte-identical output; and results are quoted against a commit. A change
-to any world is a new suite file, never an edit.
-
-### Adding a commitment strategy
-
-A strategy is a `CommitmentPolicy` ([backend/cause/bidding/commitment.py](backend/cause/bidding/commitment.py)):
-a `name` and a `decide(ctx) -> Commitment` called every few ticks with fleet-level
-signals only (`CommitmentContext`: battery summary, open and urgent task counts,
-idle drones, recent recharges). It must be deterministic given its context: no
-randomness at decision time, or two strategies at the same seed stop seeing the
-same world. The simulation executes the settings it returns, and the safety floor
-is always checked first.
-
-```python
-class SurgePolicy:
-    """Preempt only while urgent work is piling up; re-auction otherwise."""
-
-    name = "surge"
-
-    def decide(self, ctx: CommitmentContext) -> Commitment:
-        surge = ctx.open_urgent > ctx.idle_drones
-        return Commitment(preempt=surge, reauction=not surge)
+```bash
+python experiments/run_experiment.py --config experiments/configs/quick.yaml
+python experiments/analyze.py --runs data/runs/quick
 ```
 
-1. Register it in `COMMITMENT_POLICIES` in [backend/cause/sim.py](backend/cause/sim.py).
-   If it cannot run with bundles or range-limited comms, add it to
-   `_NO_BUNDLE_COMMITMENT` / `_NO_COMMS_COMMITMENT`; the simulator then refuses
-   those worlds and the benchmark reports them as n/a.
-2. `python experiments/benchmark.py run --strategy urgency+surge --jobs 8`
-   (firm is run too if missing, since every score is paired against it).
-3. `python experiments/benchmark.py score`: the new strategy joins the leaderboard.
+Raw runs aren't in the repository, as they come to several gigabytes. Every campaign's config is,
+so each one can be run again. [Running experiments](docs/experiments.md) explains how.
 
-`decide` can only set what `Commitment` exposes: a reserve of idle drones,
-preemption, re-auction after completions, a switch margin (opportunism), and
-whether re-auction may reopen urgent claims. A strategy that needs a new
-mechanism needs a simulator change; after one, run `benchmark.py verify` to show
-the reference results still reproduce.
+## How it works
 
-**Every paper table**, regenerated from the stored runs in one command (no
-simulation): `python experiments/reproduce.py` (`--list` shows which campaign and
-readout each table comes from).
-
-## Status
-
-Steps 1–8 of `docs/roadmap.md` are complete and the benchmark suite is released
-(ADR 0022); the paper is next. The simulation reaches equilibrium, streams over
-`/ws`, and renders on a Leaflet map with live bid explainability, manager
-controls, record/replay and a shock-recovery demo. The experiment harness runs
-campaigns across bid, idle and commitment policies and emits the comparison
-table, significance tests and figures.
-
-Commitment (claim #1, ADRs 0011, 0019–0021) is summarised under "The idea": the
-two-sided rule holds across seven robustness factors, under noisy bids and with
-range-limited comms down to a 40-cell range (Findings 45–46), and stops paying
-once decommits cost time (Findings 47–48). An optimal (Hungarian) winner
-determination adds nothing over the greedy auction (Finding 34), and a PPO
-commitment policy only matched a hand rule (Finding 33).
-
-Earlier results (Findings 1–21): no bid formula beats
-nearest-task while every task has the same value; once anomalies make value
-heterogeneous, a one-line urgency rule reaches the scoring ceiling; and letting
-a drone drop routine work for an urgent alert (preemption) then cuts anomaly
-response by a further 26–33%, robustly across anomaly rate, spike size, fleet
-size and load. Three operational defects (stranded drones, charging churn, and
-the idle effects they inflated) were found and fixed along the way, each of
-which had looked like headroom for learning.
-
-Trust (claim #2, ADR 0012): cross-checking yes/no defect reports could not
-identify faulty drones (Finding 23). With measured sensor readings, cross-
-checking 10% of inspections flags every faulty drone in ~650 ticks with almost
-no false alerts, and servicing flagged drones cuts false all-clears ~80%, at
-a ~13% routine-latency cost; urgent response is unaffected. The share trades
-detection speed against cost, and no share met every pre-registered threshold
-(Finding 25). The gain comes from servicing flagged drones, not from
-trust-weighted bids. A follow-up variant that checks every inspection by a
-suspect drone also passed 3 of 5 (Finding 36): an oracle shows the remaining
-gap is the wait for a faulty drone's first disagreement.
-
-Deconfliction (ADRs 0014, 0016): space-time reservations remove every same-cell
-conflict at no cost but only about a fifth of close passes, because drones still
-pass one cell apart (Finding 32). Altitude layers (inspect low, cruise high,
-layer by heading) cut those passes 72%, but cost a fifth more latency. A
-one-cell halo around each reservation cuts them 98% for free, and is now the
-default whenever reservations are on (Finding 38).
-
-## Layout
-
+```text
+asset knowledge goes stale ─▶ task ─▶ safety floor ─▶ bids ─▶ auction ─▶ fly and inspect ─┐
+            ▲                                                                             │
+            └────────────────────── knowledge is fresh again ◀────────────────────────────┘
 ```
-backend/cause/      simulation, bidding, path planning, server
-backend/tests/      pytest suite
-docs/               architecture, roadmap, ADRs, experiments, paper notes
-experiments/        headless experiment harness + analysis
-frontend/           React + Vite + Leaflet dashboard
-data/runs/          experiment output (gitignored; regenerate from a config)
-```
+
+The longer an asset goes without a visit, the less the fleet knows about its condition. When that
+uncertainty, weighted by how critical the asset is, passes a threshold, it becomes a task. Sensor
+alerts and a manager flagging a region feed the same mechanism, so there is one path from "we
+should look at this" to a drone in the air. [Read more](docs/architecture.md)
+
+## Good to know
+
+- Everything here is simulated. Nothing has flown on a real drone.
+- The map is a real place, but the assets and buildings on it are generated from the seed.
+- The auction runs in one process. Limited radio range decides which drones can take part in it,
+  but the messages between them aren't simulated packet by packet.
 
 ## Documentation
 
-| | |
+| I want to... | Read |
 |---|---|
-| `docs/architecture.md` | module map, tick loop, hard invariants, stub list |
-| `docs/roadmap.md` | phases, current status, deferred-item tracker |
-| `docs/experiments.md` | how to run a campaign and read its output |
-| `docs/decisions/` | ADRs — why things are the way they are |
+| See every result, with its limits | [Results](docs/results.md) |
+| Understand the code | [Architecture](docs/architecture.md) |
+| Know why something is the way it is | [Decision records](docs/decisions/README.md) |
+| Run or add an experiment | [Running experiments](docs/experiments.md) |
+| Test my own commitment strategy | [Benchmark](docs/benchmark.md) |
+| Work on the dashboard | [Dashboard](frontend/README.md) and [message schema](docs/message-schema.md) |
+| See what's done and what isn't | [Roadmap](docs/roadmap.md) |
 
-Research notes (the numbered Findings cited in the ADRs and code comments, the literature
-review, paper planning) are kept outside the repository.
+## Credits
+
+Built by [Ekansh Arohi](https://github.com/exorev07) and
+[Akshita Sondhi](https://github.com/akshita24101) as a semester 5 minor project, 2026.
+
+Released under the [MIT License](LICENSE). Map data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

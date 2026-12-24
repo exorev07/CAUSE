@@ -1,11 +1,9 @@
 # CAUSE — Architecture
 
-The authoritative technical reference for this repo. `CLAUDE.md` is a local,
-untracked convenience file; **this** document is what survives a fresh clone, so
-anything that must not be lost belongs here.
-
-Design rationale for individual choices lives in `docs/decisions/`. The phase
-plan and the deferred-item tracker live in `docs/roadmap.md`.
+The technical reference for this repo: the modules, the tick loop, and the rules the code
+relies on. Why things are this way is in the [decision records](decisions/README.md); what
+was built when is in the [roadmap](roadmap.md). "Finding N" refers to the
+[index of findings](results.md#index-of-findings).
 
 ---
 
@@ -13,8 +11,8 @@ plan and the deferred-item tracker live in `docs/roadmap.md`.
 
 A simulated fleet of ~10 UAVs performing decentralized, auction-based inspection
 of aging infrastructure, with a manager-facing web dashboard. The research
-contribution is in **what a drone bids**, not in how it flies: path planning and
-conflict resolution are deliberately classical.
+contribution is in **when a drone commits to a task and when it may let go**, not in how
+it flies: path planning and conflict resolution are deliberately classical.
 
 ## Data flow
 
@@ -75,7 +73,7 @@ conflict resolution are deliberately classical.
 | `data/runs/` | Run output. **Gitignored** — regenerate from a config, never commit. |
 
 How to run a campaign and read its output: `docs/experiments.md`.
-Results and their interpretation: `docs/paper/notes.md`.
+Results and their interpretation: [results.md](results.md).
 
 ## The tick loop (`sim.py :: Simulation.tick()`)
 
@@ -198,15 +196,10 @@ Breaking any of these is a bug, not a style preference:
    altitude layers, `cost` carries layer preferences (ADR 0016 §3); reading it as
    energy would distort the sortie floor. Flat, the two are equal.
 
-## Deliberate stubs (do NOT "helpfully" implement these)
+## Deliberate simplification
 
-Each is a named seam whose later implementation is additive. Implementing one
-early, out of phase, is how scope quietly explodes — check `docs/roadmap.md`
-first.
-
-| Stub | Where | Lands in |
-|---|---|---|
-| Weather is a scripted series | `weather.py` | stays scripted — see ADR 0006 |
+Weather is a seeded, scripted series (`weather.py`), not a live feed, so that runs stay
+reproducible (ADR 0006).
 
 ## Conventions
 

@@ -1,8 +1,9 @@
 # Running experiments
 
-How to produce the numbers that go in the paper. The rule from
-`docs/roadmap.md` stands: **no number enters the paper unless it traces to a
-`data/runs/<id>/` directory.**
+How to run a campaign and turn it into tables and figures. One rule: **no number is quoted
+unless it traces to a `data/runs/<id>/` directory.** That folder isn't in the repository, so
+the run directories named below appear once you run their config. "Finding N" refers to the
+[index of findings](results.md#index-of-findings).
 
 ## The two commands
 
@@ -84,8 +85,8 @@ any run starts.
 `experiments/benchmark/suite_v1.yaml` freezes 37 of the worlds above (the four ADR 0019
 regimes and the `robustness_pr`, `comms_pr` and `regime_map` points) as a benchmark for
 commitment strategies; `experiments/benchmark.py` runs and scores it into
-`data/runs/benchmark_v1/` (`leaderboard.md`, `leaderboard.csv`, `leaderboard.png`). The
-README has the scoring rule and how to add a strategy. `import` reuses stored runs from
+`data/runs/benchmark_v1/` (`leaderboard.md`, `leaderboard.csv`, `leaderboard.png`). [benchmark.md](benchmark.md)
+has the scoring rule and how to add a strategy. `import` reuses stored runs from
 those campaigns only when their `config.json` matches the suite exactly; `verify`
 re-simulates a sample and requires byte-identical output. Never edit `suite_v1.yaml`: a
 changed world is `suite_v2.yaml`.
@@ -151,8 +152,8 @@ python experiments/rl/score_ppo.py --runs data/runs/ppo_commitment
 ```
 
 Training output (checkpoints, tensorboard, `episodes.jsonl`) goes to the
-gitignored `data/rl/`. `score_ppo.py` applies the tests pre-registered in
-`docs/paper/notes.md` (2026-10-18); the result is Finding 33.
+gitignored `data/rl/`. `score_ppo.py` applies the pre-registered tests
+(2026-10-18); the result is Finding 33.
 
 ## Scenarios
 
